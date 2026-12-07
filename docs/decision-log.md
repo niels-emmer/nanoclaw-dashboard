@@ -322,3 +322,20 @@ Document architectural decisions here (lightweight ADRs). Each entry cites ratio
   - Smaller bundle and 46 fewer npm packages; `npm audit` remains at 0 vulnerabilities.
   - Eliminates the upstream `@heroui/react` / `react-aria` peer-dependency friction.
   - No telemetry schema or transport change; no `schema_version` bump. No new dependencies.
+
+## 0028 – Dependabot batch: per-PR merges against `main` (2026-12-07)
+- **Status**: Accepted
+- **Context**: Fourteen Dependabot PRs were open — five pip bumps (backend, shared `requirements.txt`/`pyproject.toml`) and nine npm bumps (frontend, shared `package.json`/`package-lock.json`). All had green CI and clean mergeability, and `main` is unprotected, so ADR 0026's consolidation approach (one integration PR) was unnecessary: there was no review queue to serialise and no branch protection requiring an up-to-date head.
+- **Decision**:
+  - **Merge per PR, sequentially, each on its own green CI.** Squash merges keep `main` linear; backend and frontend groups are disjoint, so one from each group could merge in parallel, but within a group each merge invalidated the next PR's base.
+  - **Rebase via `@dependabot rebase`, not local pushes to Dependabot branches.** Five PRs conflicted after earlier merges (`uvicorn` #130, `httpx` #129, `@tailwindcss/vite` #126, `vite` #118, `jsdom` #116); a rebase comment regenerated each lockfile/requirement diff and CI re-verified it. #116 conflicted a second time after vite #118 landed and was rebased again before merging.
+  - **Backend** (`backend/requirements.txt`, exact pins): fastapi 0.162.0→0.165.1, uvicorn 0.54.0→0.55.0, pydantic-settings 2.16.2→2.16.4, httpx 0.28.1→0.29.0, pytest-asyncio 1.4.1.post1→1.5.0.
+  - **Frontend** (`frontend/package.json`, caret ranges kept): tailwindcss 4.3.3→4.3.5, @tailwindcss/vite 4.3.3→4.3.5, vite 8.3.4→8.4.1, @vitejs/plugin-react 6.1.2→6.3.0, vitest 5.0.5→5.1.0, jsdom 30.1.3→31.0.1, oxlint 1.88.0→1.93.0, lucide-react 1.58.0→1.72.0, @types/node 26.6.5→26.6.6. The `vite` PR was opened for 8.3.8 but Dependabot's rebase resolved the `^8.3.4` range to 8.4.1.
+  - **jsdom 31** requires `undici@^8.12.3` (resolved 8.12.4) and keeps the engine range `^22.22.2 || ^24.15.0 || >=26.0.0`; the pinned Node 22.23.2 (CI, security workflow, frontend Dockerfile) still satisfies it.
+  - **Docs updated in a follow-up PR** (`ao/dependabot-prs/deps-ledger`) rather than inside the Dependabot PRs, because Dependabot rewrites its branches on rebase.
+- **Consequences**:
+  - All fourteen PRs are merged to `main`; `main` CI and Security workflows are green after the final merge.
+  - `npm audit`: **0 vulnerabilities** against the merged lockfile.
+  - `THIRD_PARTY.md`, `CHANGELOG.md` and this log record the new exact versions; `source-map-js` moved 1.2.2→1.3.0, `undici` stays 8.12.4.
+  - No application code changes were required by the bumps — no source or test compatibility fixes needed.
+  - No telemetry schema or transport change; no `schema_version` bump. No new direct dependencies.
