@@ -55,6 +55,7 @@
 
 ### Changed
 
+- **Routing flow layout** — columns now follow the parent agent (nearest free column to the right, ideally `parent column + 1`) and vertical placement is barycentric with a pool-adjacent-violators pass, so children sit beside their head agent, sibling agents centre symmetrically around their parent when the column fits, and cards never overlap. Agent row gap increased to 24 px for cleaner edge routing. See ADR 0036.
 - **Backend readers** — split live source into `central`, `usage`, `logs`, `host`
   and `config_files` modules; read-only SQLite (`mode=ro`, `query_only`), session
   DBs polled only when mtime changes, persistent schema probe.

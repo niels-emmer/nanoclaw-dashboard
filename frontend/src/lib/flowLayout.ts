@@ -33,7 +33,8 @@ const CHANNEL_H = 46
 const AGENT_W = 204
 const AGENT_H = 76
 const COL_GAP = 58
-const ROW_GAP = 12
+const CHANNEL_GAP = 10
+const ROW_GAP = 24
 const PAD = 32
 const MAX_ROWS = 8
 const NODE_PAD = 4
@@ -125,75 +126,157 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
     })
   }
 
-  const columns: ColumnSpec[] = []
-  const splitIntoColumns = (
-    ids: string[],
-    makeNode: (id: string, column: number) => FlowNode,
-    width: number,
-  ) => {
-    if (ids.length === 0) return
-    const chunks = chunk(ids, maxRows)
-    const firstColumn = columns.length
-    chunks.forEach((items, index) => {
-      columns.push({ width, items: items.map((id) => makeNode(id, firstColumn + index)) })
-    })
-  }
-
-  splitIntoColumns(
+  // --- Column assignment --------------------------------------------------
+  // Channels occupy the leftmost column(s). Each agent is placed one column to
+  // the right of its furthest earlier-layer neighbour ("parent"), so a child
+  // stays adjacent to the agent it reports to instead of being pushed to the
+  // far side by BFS depth alone. Columns may hold mixed depths when they still
+  // have room (up to maxRows), which keeps the graph compact.
+  const channelColumns: ColumnSpec[] = chunk(
     channelNodes.map((c) => c.channelId),
-    (id) => ({
+    maxRows,
+  ).map((ids, column) => ({
+    width: CHANNEL_W,
+    items: ids.map((id) => ({
       id: `channel:${id}`,
-      kind: 'channel',
+      kind: 'channel' as const,
       x: 0,
       y: 0,
       width: CHANNEL_W,
       height: CHANNEL_H,
-      column: 0,
+      column,
       channelId: id,
-    }),
-    CHANNEL_W,
-  )
-  const depths = [...layers.keys()].sort((a, b) => a - b)
-  for (const d of depths) {
-    const ids = layers.get(d) ?? []
-    splitIntoColumns(
-      ids,
-      (id) => ({
+    })),
+  }))
+
+  const baseColumn = channelColumns.length
+  const agentColumns: FlowNode[][] = []
+  const agentNodeById = new Map<string, FlowNode>()
+  const columnSize = (column: number) => agentColumns[column - baseColumn]?.length ?? 0
+  for (const d of [...layers.keys()].sort((a, b) => a - b)) {
+    for (const id of layers.get(d) ?? []) {
+      let ideal = baseColumn
+      if (d > 0) {
+        let furthestParent = -1
+        for (const neighbour of adjacency.get(id) ?? []) {
+          if ((depth.get(neighbour) ?? Infinity) >= d) continue
+          const parent = agentNodeById.get(neighbour)
+          if (parent) furthestParent = Math.max(furthestParent, parent.column)
+        }
+        ideal = furthestParent >= 0 ? furthestParent + 1 : baseColumn + d
+      }
+      let column = ideal
+      while (columnSize(column) >= maxRows) column++
+      const node: FlowNode = {
         id: `agent:${id}`,
         kind: 'agent',
         x: 0,
         y: 0,
         width: AGENT_W,
         height: AGENT_H,
-        column: 0,
+        column,
         agentId: id,
-      }),
-      AGENT_W,
-    )
+      }
+      agentNodeById.set(id, node)
+      if (!agentColumns[column - baseColumn]) agentColumns[column - baseColumn] = []
+      agentColumns[column - baseColumn].push(node)
+    }
   }
+  const columns: ColumnSpec[] = [
+    ...channelColumns,
+    ...Array.from({ length: agentColumns.length }, (_, index) => ({
+      width: AGENT_W,
+      items: agentColumns[index] ?? [],
+    })),
+  ]
 
-  // Column heights and vertical centering
-  const columnHeights = columns.map((col) => {
-    const itemHeight = col.items[0]?.height ?? 0
-    const gap = col.items[0]?.kind === 'channel' ? 10 : ROW_GAP
-    return col.items.length * itemHeight + Math.max(0, col.items.length - 1) * gap
+  // --- Vertical placement -------------------------------------------------
+  // Each node is pulled toward the vertical centre of the neighbours already
+  // placed to its left (a barycentre), so siblings sharing a parent stack
+  // symmetrically around it. A pool-adjacent-violators pass enforces the
+  // minimum separation (height + gap) without breaking that centring, so
+  // nodes can never overlap.
+  const allNodes = columns.flatMap((col) => col.items)
+  const nodeById = new Map(allNodes.map((node) => [node.id, node]))
+  const gapFor = (items: FlowNode[]) => (items[0]?.kind === 'channel' ? CHANNEL_GAP : ROW_GAP)
+  const columnHeight = (items: FlowNode[]) => {
+    if (items.length === 0) return 0
+    const gap = gapFor(items)
+    return items.reduce((sum, node, index) => sum + node.height + (index > 0 ? gap : 0), 0)
+  }
+  const innerHeight = Math.max(1, ...columns.map((col) => columnHeight(col.items)))
+  const bandCentre = PAD + innerHeight / 2
+
+  columns.forEach((col, columnIndex) => {
+    const items = col.items
+    if (items.length === 0) return
+    const gap = gapFor(items)
+    const desired = items.map((node) => {
+      if (node.kind === 'channel') return bandCentre
+      let total = 0
+      let count = 0
+      for (const neighbour of adjacency.get(node.agentId!) ?? []) {
+        const other = nodeById.get(`agent:${neighbour}`)
+        if (other && other.column < columnIndex) {
+          total += other.y + other.height / 2
+          count++
+        }
+      }
+      return count > 0 ? total / count : bandCentre
+    })
+    const order = items
+      .map((_, index) => index)
+      .sort((a, b) => desired[a] - desired[b] || a - b)
+    const sorted = order.map((index) => items[index])
+    const offsets: number[] = []
+    let offset = 0
+    for (const node of sorted) {
+      offsets.push(offset)
+      offset += node.height + gap
+    }
+    const targets = sorted.map(
+      (node, index) => desired[order[index]] - offsets[index] - node.height / 2,
+    )
+    // Pool adjacent violators: least-squares non-decreasing fit of the top edges.
+    const blocks: Array<{ sum: number; count: number }> = []
+    for (const target of targets) {
+      blocks.push({ sum: target, count: 1 })
+      while (blocks.length >= 2) {
+        const last = blocks[blocks.length - 1]
+        const prev = blocks[blocks.length - 2]
+        if (prev.sum / prev.count <= last.sum / last.count) break
+        prev.sum += last.sum
+        prev.count += last.count
+        blocks.pop()
+      }
+    }
+    const fitted: number[] = []
+    for (const block of blocks) {
+      const mean = block.sum / block.count
+      for (let index = 0; index < block.count; index++) fitted.push(mean)
+    }
+    const starts = sorted.map((_, index) => fitted[index] + offsets[index])
+    const lowest = Math.min(...starts)
+    const highest = Math.max(...sorted.map((node, index) => starts[index] + node.height))
+    let shift = 0
+    if (lowest < PAD) shift = PAD - lowest
+    else if (highest > PAD + innerHeight) shift = PAD + innerHeight - highest
+    sorted.forEach((node, index) => {
+      node.y = starts[index] + shift
+    })
+    col.items = sorted
   })
-  const innerHeight = Math.max(1, ...columnHeights)
+
+  // --- Horizontal placement -----------------------------------------------
   let cursorX = PAD
-  columns.forEach((col, index) => {
-    const isChannelCol = col.items[0]?.kind === 'channel'
-    const gap = isChannelCol ? 10 : ROW_GAP
-    const height = columnHeights[index]
-    let y = PAD + (innerHeight - height) / 2
-    for (const item of col.items) {
-      item.x = cursorX
-      item.y = y
-      item.column = index
-      y += item.height + gap
+  columns.forEach((col, columnIndex) => {
+    for (const node of col.items) {
+      node.x = cursorX
+      node.column = columnIndex
     }
     cursorX += col.width + COL_GAP
   })
-  const nodes = columns.flatMap((c) => c.items)
+  const nodes = columns.flatMap((col) => col.items)
   const nodeIds = new Map(nodes.map((n) => [n.id, n]))
   const width = Math.max(1, cursorX - COL_GAP + PAD)
   const height = innerHeight + PAD * 2

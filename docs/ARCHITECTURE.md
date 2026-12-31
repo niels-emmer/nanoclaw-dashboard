@@ -73,7 +73,7 @@ renders synthetic data and labels the UI “Mock data”.
 | State | `hooks/useDashboardStream.ts`, `hooks/useFetchJson.ts`, `hooks/useTheme.ts`, `hooks/useElementSize.ts`, `hooks/useNow.ts` | WS reconnect with `/api/state` seed; theme persisted in `nanoclaw-theme` (default `system`); on-demand fetches for ops views |
 | Display | `components/display/DisplayHeader.tsx`, `AttentionBanner.tsx`, `RoutingFlow.tsx`, `ActivityFeed.tsx`, `AgentSheet.tsx` | KPI header, conditional attention banner (read-only contextual actions: Open agent / View logs / Details), layered routing flow, filterable live activity, agent drill-down sheet |
 | Operations | `components/ops/OpsDialog.tsx` | Full-screen tabs: Overview, Usage, Configuration browser, Logs, Backup CLI instructions — all read-only |
-| Pure logic | `lib/flowLayout.ts`, `lib/format.ts`, `lib/channels.ts`, `lib/activityMeta.ts`, `lib/types.ts`, `lib/config.ts` | Layered routing layout (BFS from primary agents, column splitting, back-edge detection), formatting, icons, TS mirror of backend models |
+| Pure logic | `lib/flowLayout.ts`, `lib/format.ts`, `lib/channels.ts`, `lib/activityMeta.ts`, `lib/types.ts`, `lib/config.ts` | Layered routing layout (parent-adjacent columns, barycentric vertical placement, back-edge detection), formatting, icons, TS mirror of backend models |
 | Shell | `App.tsx`, `main.tsx`, `components/ErrorBoundary.tsx` | 3-zone wall display: header / banner / 60-40 grid |
 
 ### Routing flow layout
@@ -82,9 +82,10 @@ renders synthetic data and labels the UI “Mock data”.
 1. Builds undirected adjacency from agent-to-agent edges.
 2. Primaries = agents marked `primary` (wired to a channel) or wired via `channel.agent_ids`; if none, the highest-degree agent.
 3. BFS depth from primaries; disconnected agents go to the **Unlinked** tray.
-4. Columns: channels → depth 0 (primaries) → depth 1..N. Any column with more than 8 nodes is split across extra columns.
-5. Edge routing: endpoints attach to per-side ports spread across the node edge. Adjacent-column edges stay inside the shared gutter as short S-curves (forward solid, backward dotted: source left side → target right side); edges spanning columns route orthogonally through free horizontal gaps between rows (falling back to an outer lane); same-column edges loop out to the left gutter. No path crosses a node rectangle.
-6. Activity pulses: each `ActivityEvent` carries `source_node` / `target_node`; only the matching edge (either direction) is highlighted, tool events pulse the agent node only. HTML nodes sit over an SVG edge layer in the same scaled coordinate space (ResizeObserver).
+4. Columns: channels occupy the leftmost column(s); each agent is placed in the nearest free column to the right of its furthest earlier-layer neighbour ("parent") — ideally one column over, spilling further right only when intermediate columns are full (max 8 rows each). Children therefore stay adjacent to their head agent while layers can share a column.
+5. Vertical placement: nodes are ordered and positioned by the vertical centre (barycentre) of already-placed neighbours to their left; a pool-adjacent-violators pass enforces the minimum row gap (24 px for agents), so nodes never overlap. Siblings stack symmetrically around their parent when the column fits inside the canvas band; otherwise the column is shifted as a block to remain within the padding. The tallest column sets the canvas height.
+6. Edge routing: endpoints attach to per-side ports spread across the node edge. Adjacent-column edges stay inside the shared gutter as short S-curves (forward solid, backward dotted: source left side → target right side); edges spanning columns route orthogonally through free horizontal gaps between rows (falling back to an outer lane); same-column edges loop out to the left gutter. No path crosses a node rectangle.
+7. Activity pulses: each `ActivityEvent` carries `source_node` / `target_node`; only the matching edge (either direction) is highlighted, tool events pulse the agent node only. HTML nodes sit over an SVG edge layer in the same scaled coordinate space (ResizeObserver).
 
 ### Design system
 
