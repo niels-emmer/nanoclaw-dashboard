@@ -1,4 +1,4 @@
-"""Canonical dashboard protocol models (schema 1.0.0).
+"""Canonical dashboard protocol models (schema 1.1.0).
 
 The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
 on-demand detail. frontend/src/lib/types.ts mirrors these models.
@@ -10,7 +10,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 
 AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
 Liveness = Literal["alive", "stale", "unknown"]
@@ -136,6 +136,8 @@ class ActivityEvent(BaseModel):
     direction: Literal["in", "out"] = "in"
     status: str = "info"
     agent_id: Optional[str] = None
+    source_node: Optional[str] = None
+    target_node: Optional[str] = None
     tool: Optional[str] = None
     duration_ms: Optional[int] = None
 

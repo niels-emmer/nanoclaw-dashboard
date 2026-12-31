@@ -1,5 +1,5 @@
 export const config = {
-  schemaVersion: '1.0.0',
+  schemaVersion: '1.1.0',
   maxActivity: 200,
   apiBase: '',
 }

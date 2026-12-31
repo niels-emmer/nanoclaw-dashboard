@@ -4,7 +4,7 @@
 
 Base URL: `http://localhost:8000` (Docker: `${BACKEND_PORT:-8000}`)
 Auth: none. Trusted-LAN / VPN deployment only, strictly **read-only** (GET + WebSocket; no write routes).
-Schema version: `1.0.0`
+Schema version: `1.1.0`
 
 ## OpenAPI spec
 
@@ -34,7 +34,7 @@ response. This file is the source of truth for the WebSocket protocol.
 
 ### GET /health
 
-Returns `{ "status": "ok" | "degraded", "source": "live" | "mock" | "unavailable", "schema_version": "1.0.0" }`.
+Returns `{ "status": "ok" | "degraded", "source": "live" | "mock" | "unavailable", "schema_version": "1.1.0" }`.
 `degraded` means `NANOCLAW_ENABLED=true` but the nanoclaw source could not be opened; it never silently falls back to mock data.
 
 ### GET /api/state
@@ -54,11 +54,11 @@ Clients are read-only; inbound frames are ignored.
 **Frames**
 
 ```json
-{ "type": "snapshot", "schema_version": "1.0.0", "data": { "...": "DashboardSnapshot" } }
+{ "type": "snapshot", "schema_version": "1.1.0", "data": { "...": "DashboardSnapshot" } }
 ```
 
 ```json
-{ "type": "activity", "schema_version": "1.0.0", "event": {
+{ "type": "activity", "schema_version": "1.1.0", "event": {
   "id": "uuid",
   "timestamp": "2026-12-31T10:00:00Z",
   "kind": "message | response | tool | delivery | approval | error | system",
@@ -68,18 +68,21 @@ Clients are read-only; inbound frames are ignored.
   "direction": "in | out",
   "status": "info | running | completed | pending | failed",
   "agent_id": "ag-… | null",
+  "source_node": "channel:whatsapp | agent:ag-… | null",
+  "target_node": "agent:ag-… | channel:matrix | tool | null",
   "tool": "Bash | null",
   "duration_ms": null
 } }
 ```
 
 `snapshot` is emitted once per poll (~1 s) with the full current state; `activity` frames are emitted immediately per event.
+`source_node` / `target_node` identify the exact routing-flow endpoints for an event (`channel:<type>`, `agent:<group id>`, or a non-edge target such as `tool`, `admin`, `delivery`, `processing`); the frontend highlights only the edge connecting those two nodes.
 
 **DashboardSnapshot**
 
 | Field | Description |
 |---|---|
-| `schema_version` | `"1.0.0"` |
+| `schema_version` | `"1.1.0"` |
 | `generated_at` | Server UTC ISO timestamp |
 | `source` | `{ mode: "live" \| "mock" \| "unavailable", ok: boolean, detail: string }` |
 | `instance` | `{ name, version, hostname, platform }` |

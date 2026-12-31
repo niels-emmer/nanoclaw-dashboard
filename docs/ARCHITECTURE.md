@@ -27,7 +27,7 @@ frontend (React 19 + Tailwind v4 + shadcn/ui)
 ```
 
 Both the live source (`NANOCLAW_ENABLED=true`) and the mock source produce the
-same schema (`schema_version` `1.0.0`). If the live source cannot be opened, the
+same schema (`schema_version` `1.1.0`). If the live source cannot be opened, the
 backend serves an explicit `unavailable` snapshot — **it never silently shows
 mock data on a live display**. Mock mode (`NANOCLAW_ENABLED=false`) intentionally
 renders synthetic data and labels the UI “Mock data”.
@@ -81,8 +81,8 @@ renders synthetic data and labels the UI “Mock data”.
 2. Primaries = agents marked `primary` (wired to a channel) or wired via `channel.agent_ids`; if none, the highest-degree agent.
 3. BFS depth from primaries; disconnected agents go to the **Unlinked** tray.
 4. Columns: channels → depth 0 (primaries) → depth 1..N. Any column with more than 8 nodes is split across extra columns.
-5. Edges: channel → wired agent plus agent → agent; edges that point back to the same/earlier column render dashed.
-6. HTML nodes are absolutely positioned in a scaled canvas (ResizeObserver); edges are SVG Béziers in the same coordinate space.
+5. Edge routing: endpoints attach to per-side ports spread across the node edge. Forward edges between adjacent columns are Béziers inside the inter-column gutter; forward edges spanning columns route orthogonally through free horizontal lanes between rows (falling back to an outer lane), and back edges (same/earlier column) run dotted from the source’s right side, around the top/bottom outer lane, into the target’s right side — so lines never hide behind boxes.
+6. Activity pulses: each `ActivityEvent` carries `source_node` / `target_node`; only the matching edge (either direction) is highlighted, tool events pulse the agent node only. HTML nodes sit over an SVG edge layer in the same scaled coordinate space (ResizeObserver).
 
 ### Design system
 

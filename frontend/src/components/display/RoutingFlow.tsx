@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { useElementSize } from '@/hooks/useElementSize'
 import { channelIcon } from '@/lib/channels'
 import { cn } from '@/lib/utils'
-import { computeFlowLayout, edgePath, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
+import { computeFlowLayout, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
 import { formatDuration, formatPercent, formatShortModel } from '@/lib/format'
 import type { ActivityEvent, AgentSnapshot, DashboardSnapshot } from '@/lib/types'
 
@@ -37,18 +37,32 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
   const { ref, width, height } = useElementSize<HTMLDivElement>()
   const agentMap = useMemo(() => new Map(snapshot.agents.map((a) => [a.id, a])), [snapshot.agents])
   const channelMap = useMemo(() => new Map(snapshot.topology.channels.map((c) => [c.id, c])), [snapshot.topology.channels])
-  const nodeMap = useMemo(() => new Map(layout.nodes.map((n) => [n.id, n])), [layout.nodes])
 
   const snapshotTime = Date.parse(snapshot.generated_at) || Date.now()
-  const recentAgentIds = useMemo(() => {
-    const ids = new Set<string>()
+  const { activeNodes, hotEdgeIds } = useMemo(() => {
+    const nodes = new Set<string>()
+    const edges = new Set<string>()
+    const edgeByDirection = new Map<string, string>()
+    for (const edge of layout.edges) edgeByDirection.set(`${edge.source}->${edge.target}`, edge.id)
     for (const event of activities) {
-      if (!event.agent_id) continue
       const ts = Date.parse(event.timestamp)
-      if (!Number.isNaN(ts) && snapshotTime - ts <= 4000) ids.add(event.agent_id)
+      if (Number.isNaN(ts)) continue
+      const age = snapshotTime - ts
+      if (age < -2000 || age > 3000) continue
+      const sourceNode = event.source_node ?? (event.agent_id ? `agent:${event.agent_id}` : null)
+      const targetNode = event.target_node ?? null
+      if (event.source_node) nodes.add(event.source_node)
+      if (event.target_node) nodes.add(event.target_node)
+      if (!event.source_node && event.agent_id) nodes.add(`agent:${event.agent_id}`)
+      if (sourceNode && targetNode) {
+        const exact = edgeByDirection.get(`${sourceNode}->${targetNode}`)
+        const reverse = edgeByDirection.get(`${targetNode}->${sourceNode}`)
+        if (exact) edges.add(exact)
+        else if (reverse) edges.add(reverse)
+      }
     }
-    return ids
-  }, [activities, snapshotTime])
+    return { activeNodes: nodes, hotEdgeIds: edges }
+  }, [activities, snapshotTime, layout.edges])
 
   const scale = width > 0 && height > 0 ? Math.max(0.35, Math.min(width / layout.width, height / layout.height, 1.12)) : 1
   const scaledW = layout.width * scale
@@ -61,13 +75,20 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
       const channel = channelMap.get(node.channelId ?? '')
       if (!channel) return null
       const Icon = channelIcon(channel.id)
+      const isRecent = activeNodes.has(node.id)
       return (
         <div
           key={node.id}
-          className="bg-card absolute flex items-center gap-2 rounded-lg border px-2.5 shadow-xs"
+          className={cn(
+            'bg-card absolute flex items-center gap-2 rounded-lg border px-2.5 shadow-xs',
+            isRecent && 'border-info/70',
+          )}
           style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
           title={`${channel.label} · ${channel.count} chat${channel.count === 1 ? '' : 's'}`}
         >
+          {isRecent && (
+            <span aria-hidden className="border-info pointer-events-none absolute -inset-0.5 rounded-lg border-2 opacity-80 motion-safe:animate-pulse" />
+          )}
           <Icon className="text-muted-foreground size-4 shrink-0" />
           <span className="truncate text-sm font-medium">{channel.label}</span>
           <Badge variant="muted" className="ml-auto shrink-0 px-1.5 py-0 text-[11px]">
@@ -80,7 +101,7 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
     const agent = agentMap.get(node.agentId ?? '')
     if (!agent) return null
     const isSelected = selectedAgentId === agent.id
-    const isRecent = recentAgentIds.has(agent.id)
+    const isRecent = activeNodes.has(node.id) || activeNodes.has(`agent:${agent.id}`)
     const stale = agent.state === 'running' && agent.liveness === 'stale'
     const pct = agent.context_percent
     const barColor = pct == null ? 'bg-info' : pct >= 95 ? 'bg-destructive' : pct >= 85 ? 'bg-warning' : 'bg-info'
@@ -135,18 +156,17 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
   }
 
   const renderEdge = (edge: FlowEdge) => {
-    const d = edgePath(edge, nodeMap)
-    if (!d) return null
-    const targetAgent = edge.target.startsWith('agent:') ? edge.target.slice(6) : ''
-    const hot = recentAgentIds.has(targetAgent)
+    const hot = hotEdgeIds.has(edge.id)
     return (
       <path
         key={edge.id}
-        d={d}
+        data-edge={edge.id}
+        d={edge.path}
         fill="none"
-        markerEnd="url(#flow-arrow)"
-        strokeWidth={hot ? 2 : 1.25}
-        strokeDasharray={edge.dashed ? '5 5' : undefined}
+        strokeLinecap="round"
+        markerEnd={hot ? 'url(#flow-arrow-hot)' : 'url(#flow-arrow)'}
+        strokeWidth={hot ? 2.1 : edge.dashed ? 1.7 : 1.25}
+        strokeDasharray={edge.dashed && !hot ? '1 7' : undefined}
         stroke={hot ? 'var(--info)' : 'var(--border)'}
         className={hot ? 'flow-edge-pulse' : undefined}
       />
@@ -186,6 +206,9 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
               <defs>
                 <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border)" />
+                </marker>
+                <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--info)" />
                 </marker>
               </defs>
               {layout.edges.map(renderEdge)}

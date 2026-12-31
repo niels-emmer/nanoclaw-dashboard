@@ -162,6 +162,8 @@ class MockSource(TelemetrySource):
                 summary=text,
                 direction="out" if source.lower() != "whatsapp" else "in",
                 agent_id=target.lower() if target.lower() in self._agents else None,
+                source_node=self._node_for(source),
+                target_node=self._node_for(target),
             )
             self._feed.appendleft(event)
 
@@ -169,6 +171,16 @@ class MockSource(TelemetrySource):
 
     def _label(self, agent_id: str) -> str:
         return agent_id.capitalize()
+
+    def _node_for(self, name: str) -> Optional[str]:
+        key = name.strip().lower()
+        if key in self._agents:
+            return f"agent:{key}"
+        for ctype, _count in self.profile["channels"]:
+            label = CHANNEL_LABELS.get(ctype, ctype).lower()
+            if key in (ctype.lower(), label):
+                return f"channel:{ctype}"
+        return None
 
     def _advance(self) -> List[ActivityEvent]:
         self._tick += 1
@@ -211,6 +223,8 @@ class MockSource(TelemetrySource):
             summary=f"Running {tool}",
             status="running",
             agent_id=active_id,
+            source_node=f"agent:{active_id}",
+            target_node="tool",
             tool=tool,
         )
         events.append(tool_event)
@@ -226,6 +240,8 @@ class MockSource(TelemetrySource):
                 summary=text,
                 direction="out" if kind == "response" else "in",
                 agent_id=active_id,
+                source_node=self._node_for(source),
+                target_node=self._node_for(target),
             )
             events.append(event)
             self._messages.setdefault(active_id, []).append(

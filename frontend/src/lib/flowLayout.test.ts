@@ -79,3 +79,88 @@ describe('computeFlowLayout', () => {
     expect(back?.dashed).toBe(true)
   })
 })
+
+function points(path: string): Array<[number, number]> {
+  const nums = path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
+  const result: Array<[number, number]> = []
+  for (let i = 0; i + 1 < nums.length; i += 2) result.push([nums[i], nums[i + 1]])
+  return result
+}
+
+describe('edge routing geometry', () => {
+  it('routes edges through gaps and never through node interiors', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-a', label: 'A', primary: false }),
+        makeAgent({ id: 'ag-b', label: 'B', primary: false }),
+        makeAgent({ id: 'ag-c', label: 'C', primary: false }),
+      ],
+      topology: {
+        channels: [
+          { id: 'whatsapp', label: 'WhatsApp', count: 2, agent_ids: ['ag-marvin'], active_agents: 1 },
+          { id: 'matrix', label: 'Matrix', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 },
+        ],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-a' },
+          { source: 'ag-marvin', target: 'ag-b' },
+          { source: 'ag-marvin', target: 'ag-c' },
+          { source: 'ag-a', target: 'ag-c' },
+          { source: 'ag-b', target: 'ag-marvin' },
+          { source: 'ag-c', target: 'ag-marvin' },
+          { source: 'ag-a', target: 'ag-b' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const nodeById = new Map(layout.nodes.map((n) => [n.id, n]))
+    expect(layout.edges.length).toBeGreaterThan(0)
+    for (const edge of layout.edges) {
+      expect(edge.path.startsWith('M ')).toBe(true)
+      const pts = points(edge.path)
+      expect(pts.length).toBeGreaterThanOrEqual(2)
+      const source = nodeById.get(edge.source)!
+      const target = nodeById.get(edge.target)!
+      const first = pts[0]
+      const last = pts[pts.length - 1]
+      expect(Math.abs(first[0] - (source.x + source.width))).toBeLessThan(0.2)
+      if (edge.dashed) {
+        expect(Math.abs(last[0] - (target.x + target.width))).toBeLessThan(0.2)
+      } else {
+        expect(Math.abs(last[0] - target.x)).toBeLessThan(0.2)
+      }
+      const inner = pts.slice(1, -1)
+      for (const [x, y] of inner) {
+        for (const node of layout.nodes) {
+          const insideX = x > node.x + 1 && x < node.x + node.width - 1
+          const insideY = y > node.y + 1 && y < node.y + node.height - 1
+          expect(insideX && insideY, `${edge.id} point ${x},${y} inside ${node.id}`).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('gives dotted back edges a back-side entry and outer-lane detour', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-child', label: 'Child', primary: false }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-child' },
+          { source: 'ag-child', target: 'ag-marvin' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const forward = layout.edges.find((e) => e.source === 'agent:ag-marvin' && e.target === 'agent:ag-child')!
+    const back = layout.edges.find((e) => e.source === 'agent:ag-child' && e.target === 'agent:ag-marvin')!
+    expect(forward.dashed).toBe(false)
+    expect(back.dashed).toBe(true)
+    expect(back.path).not.toEqual(forward.path)
+    const ys = points(back.path).map((p) => p[1])
+    expect(Math.min(...ys) <= 12 || Math.max(...ys) >= layout.height - 12).toBe(true)
+  })
+})

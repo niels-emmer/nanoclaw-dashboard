@@ -53,3 +53,49 @@ describe('RoutingFlow', () => {
     expect(screen.getByText('central database not found: v2.db')).toBeInTheDocument()
   })
 })
+
+describe('RoutingFlow active edge highlighting', () => {
+  it('highlights only the edge matching the activity source and target nodes', () => {
+    const snapshot = makeSnapshot({
+      topology: {
+        channels: [
+          { id: 'whatsapp', label: 'WhatsApp', count: 31, agent_ids: ['ag-marvin'], active_agents: 1 },
+          { id: 'matrix', label: 'Matrix', count: 3, agent_ids: ['ag-marvin'], active_agents: 0 },
+        ],
+        edges: [{ source: 'ag-marvin', target: 'ag-researcher' }],
+      },
+    })
+    const activity = makeActivity({
+      timestamp: '2026-12-31T10:00:04Z',
+      source_node: 'channel:whatsapp',
+      target_node: 'agent:ag-marvin',
+    })
+    const { container } = render(
+      <RoutingFlow
+        snapshot={snapshot}
+        activities={[activity]}
+        selectedAgentId={null}
+        onAgentSelect={vi.fn()}
+      />,
+    )
+    const hot = Array.from(container.querySelectorAll('path.flow-edge-pulse')).map((el) =>
+      el.getAttribute('data-edge'),
+    )
+    expect(hot).toEqual(['channel:whatsapp->agent:ag-marvin'])
+  })
+
+  it('does not highlight edges for a tool event', () => {
+    const snapshot = makeSnapshot()
+    const activity = makeActivity({
+      kind: 'tool',
+      timestamp: '2026-12-31T10:00:04Z',
+      agent_id: 'ag-marvin',
+      source_node: 'agent:ag-marvin',
+      target_node: 'tool',
+    })
+    const { container } = render(
+      <RoutingFlow snapshot={snapshot} activities={[activity]} selectedAgentId={null} onAgentSelect={vi.fn()} />,
+    )
+    expect(container.querySelectorAll('path.flow-edge-pulse')).toHaveLength(0)
+  })
+})

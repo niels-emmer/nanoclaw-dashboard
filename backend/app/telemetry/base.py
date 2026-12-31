@@ -5,6 +5,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import AsyncIterator, Dict, List, Optional
 
+from ..models import SCHEMA_VERSION
+
 
 class TelemetrySource(ABC):
     mode: str = "mock"
@@ -42,7 +44,7 @@ class UnavailableSource(TelemetrySource):
     def __init__(self, detail: str) -> None:
         self.detail = detail
         self._snapshot = {
-            "schema_version": "1.0.0",
+            "schema_version": SCHEMA_VERSION,
             "generated_at": _now(),
             "source": {"mode": "unavailable", "ok": False, "detail": detail},
             "instance": {"name": "NanoClaw", "version": None, "hostname": None, "platform": None},
@@ -88,7 +90,7 @@ class UnavailableSource(TelemetrySource):
         import asyncio
 
         while True:
-            yield {"type": "snapshot", "schema_version": "1.0.0", "data": self.snapshot()}
+            yield {"type": "snapshot", "schema_version": SCHEMA_VERSION, "data": self.snapshot()}
             await asyncio.sleep(2)
 
     def logs(self, limit: int = 200, level: Optional[str] = None) -> List[dict]:

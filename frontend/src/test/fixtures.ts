@@ -43,7 +43,7 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
     instance: overrides.instance ?? { name: 'NanoClaw', version: '2.1.25', hostname: 'office-pc', platform: 'linux' },

@@ -13,7 +13,7 @@
 
 Read-only, single-screen **widescreen 1080p wall display** (TV via HDMI,
 Firefox) for **NanoClaw** — "what's happening right now". The backend streams a
-`DashboardSnapshot` + `ActivityEvent` stream over WebSocket (schema `1.0.0`)
+`DashboardSnapshot` + `ActivityEvent` stream over WebSocket (schema `1.1.0`)
 from the real nanoclaw checkout (read-only SQLite + session JSONL) or from a
 clearly-labelled mock source. The frontend renders a KPI header, a conditional
 attention banner, a layered routing flow (channels → primary agents → agent
@@ -30,7 +30,7 @@ nanoclaw-dashboard/
 │   ├── config.py             # NANOCLAW_* settings (pydantic-settings)
 │   ├── security.py           # strict origin validation
 │   ├── events.py             # EventHub: latest snapshot + activity buffer + fan-out
-│   ├── models.py             # protocol Pydantic models (SCHEMA_VERSION 1.0.0)
+│   ├── models.py             # protocol Pydantic models (SCHEMA_VERSION 1.1.0)
 │   ├── pricing.py            # model pricing + context limits -> estimated cost
 │   ├── util.py               # timestamp normalization, summaries, token helpers
 │   ├── logging.py            # structlog JSON -> stderr

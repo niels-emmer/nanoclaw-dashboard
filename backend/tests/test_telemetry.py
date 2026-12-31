@@ -26,7 +26,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.0.0"
+    assert snap["schema_version"] == "1.1.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -109,6 +109,8 @@ def test_live_source_agent_messages_and_activity(tmp_path: Path):
     message = next(f for f in frames if f["type"] == "activity" and f["event"]["kind"] == "message")
     assert message["event"]["summary"] == "Hello live agent"
     assert message["event"]["source"] == "WhatsApp"
+    assert message["event"]["source_node"] == "channel:whatsapp"
+    assert message["event"]["target_node"] == "agent:ag-main"
 
     msgs = source.agent_messages("ag-main")
     assert any(m["content"] == "Hello live agent" for m in msgs)

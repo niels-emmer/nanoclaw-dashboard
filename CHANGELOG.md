@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Accurate activity pulses + edge routing (schema 1.1.0)** — `ActivityEvent` now
+  carries `source_node` / `target_node`, so only the edge actually involved in
+  an event pulses (channel↔agent or agent↔agent; tool events pulse the node
+  only). Back edges are dotted and routed around the outer lane into the target
+  side; forward edges use gutter Béziers or free row lanes so paths never hide
+  behind boxes. See ADR 0033.
+
 ### Added
 
 - **Read-only dashboard protocol (schema 1.0.0)** — `DashboardSnapshot` + `ActivityEvent`

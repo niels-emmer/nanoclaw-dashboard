@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.0.0'
+export const SCHEMA_VERSION = '1.1.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -128,6 +128,8 @@ export interface ActivityEvent {
   direction: 'in' | 'out'
   status: string
   agent_id?: string | null
+  source_node?: string | null
+  target_node?: string | null
   tool?: string | null
   duration_ms?: number | null
 }

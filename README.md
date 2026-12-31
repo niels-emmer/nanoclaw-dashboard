@@ -191,7 +191,7 @@ backend/app/
   config.py               NANOCLAW_* settings
   security.py             strict origin validation
   events.py               snapshot + activity hub
-  models.py               protocol models (schema 1.0.0)
+  models.py               protocol models (schema 1.1.0)
   pricing.py              model pricing + context limits
   telemetry/
     base.py               TelemetrySource interface + UnavailableSource

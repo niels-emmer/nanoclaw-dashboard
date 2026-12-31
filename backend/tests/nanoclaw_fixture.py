@@ -58,7 +58,7 @@ def make_nanoclaw_fixture(root: Path) -> Path:
     odb = sqlite3.connect(session_dir / "outbound.db")
     odb.executescript(
         """
-        CREATE TABLE messages_out (id TEXT PRIMARY KEY, seq INTEGER, in_reply_to TEXT, timestamp TEXT, kind TEXT, channel_type TEXT, content TEXT);
+        CREATE TABLE messages_out (id TEXT PRIMARY KEY, seq INTEGER, in_reply_to TEXT, timestamp TEXT, kind TEXT, channel_type TEXT, platform_id TEXT, content TEXT);
         CREATE TABLE processing_ack (message_id TEXT PRIMARY KEY, status TEXT, status_changed TEXT);
         CREATE TABLE container_state (id INTEGER PRIMARY KEY, current_tool TEXT, tool_declared_timeout_ms INTEGER, tool_started_at TEXT, updated_at TEXT);
         INSERT INTO container_state VALUES (1, 'Bash', 60000, '2026-12-31T10:00:00Z', '2026-12-31T10:00:00Z');

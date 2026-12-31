@@ -233,7 +233,7 @@ class SessionWatcher:
                 conn = self._conn(self.outbound_path)
                 try:
                     rows = conn.execute(
-                        "SELECT id, seq, timestamp, channel_type, content, in_reply_to "
+                        "SELECT id, seq, timestamp, channel_type, platform_id, content, in_reply_to "
                         "FROM messages_out ORDER BY seq DESC LIMIT ?",
                         (limit,),
                     ).fetchall()
@@ -286,6 +286,14 @@ class NanoclawSource(TelemetrySource):
         if group:
             return str(group.get("name") or agent_id)
         return agent_id
+
+    @staticmethod
+    def _agent_node(agent_id: Optional[str]) -> Optional[str]:
+        return f"agent:{agent_id}" if agent_id else None
+
+    @staticmethod
+    def _channel_node(channel_type: Optional[str]) -> Optional[str]:
+        return f"channel:{channel_type}" if channel_type else None
 
     def _apply_central(self, seed: bool = False) -> None:
         data = self.central.refresh()
@@ -382,6 +390,8 @@ class NanoclawSource(TelemetrySource):
                         summary="Message delivery failed",
                         status="failed",
                         agent_id=gid,
+                        source_node=self._agent_node(gid),
+                        target_node="delivery",
                     )
                 )
                 self._mark_error(gid)
@@ -396,6 +406,8 @@ class NanoclawSource(TelemetrySource):
                         summary=f"Processing failed for message {str(row.get('message_id'))[:8]}",
                         status="failed",
                         agent_id=gid,
+                        source_node=self._agent_node(gid),
+                        target_node="processing",
                     )
                 )
                 self._mark_error(gid)
@@ -407,12 +419,16 @@ class NanoclawSource(TelemetrySource):
         if not content:
             return None
         source_label = "User"
+        source_node: Optional[str] = None
         source_session = row.get("source_session_id")
         if source_session:
             src = next((s for s in self._sessions if s["id"] == source_session), None)
-            source_label = self._label(src["agent_group_id"]) if src else "Agent"
+            source_agent_id = src["agent_group_id"] if src else None
+            source_label = self._label(source_agent_id) if source_agent_id else "Agent"
+            source_node = self._agent_node(source_agent_id)
         elif row.get("channel_type"):
             source_label = channel_label(row.get("channel_type"))
+            source_node = self._channel_node(row.get("channel_type"))
         self._remember_inbound(
             row.get("id"),
             {
@@ -428,6 +444,8 @@ class NanoclawSource(TelemetrySource):
             kind="message",
             source=source_label,
             target=self._label(gid),
+            source_node=source_node,
+            target_node=self._agent_node(gid),
             summary=summarize(content),
             direction="in",
             agent_id=gid,
@@ -438,17 +456,7 @@ class NanoclawSource(TelemetrySource):
         content = row.get("content")
         if not content:
             return None
-        target_label = None
-        if row.get("channel_type"):
-            target_label = channel_label(row.get("channel_type"))
-        elif row.get("in_reply_to") and row["in_reply_to"] in self._inbound_cache:
-            cached = self._inbound_cache[row["in_reply_to"]]
-            if cached.get("source_session_id"):
-                src = next((s for s in self._sessions if s["id"] == cached["source_session_id"]), None)
-                target_label = self._label(src["agent_group_id"]) if src else "Agent"
-            elif cached.get("channel_type"):
-                target_label = channel_label(cached["channel_type"])
-        target_label = target_label or "User"
+        target_label, target_node = self._outbound_target(row, None)
         self._bump_activity(gid, row.get("timestamp"))
         return ActivityEvent(
             id=str(uuid4()),
@@ -456,11 +464,38 @@ class NanoclawSource(TelemetrySource):
             kind="response",
             source=self._label(gid),
             target=target_label,
+            source_node=self._agent_node(gid),
+            target_node=target_node,
             summary=summarize(content),
             direction="out",
             status="completed",
             agent_id=gid,
         )
+
+    def _outbound_target(self, row: dict, cached: Optional[dict]) -> tuple[str, Optional[str]]:
+        """Resolve the display label and node id for an outbound message."""
+        channel_type = row.get("channel_type")
+        if channel_type == "agent":
+            target_gid = row.get("platform_id")
+            if target_gid and target_gid in self._groups:
+                return self._label(target_gid), self._agent_node(target_gid)
+            reply = cached or self._inbound_cache.get(row.get("in_reply_to") or "")
+            if reply and reply.get("source_session_id"):
+                src = next((s for s in self._sessions if s["id"] == reply["source_session_id"]), None)
+                if src:
+                    return self._label(src["agent_group_id"]), self._agent_node(src["agent_group_id"])
+            return "Agent", None
+        if channel_type:
+            return channel_label(channel_type), self._channel_node(channel_type)
+        reply = cached or self._inbound_cache.get(row.get("in_reply_to") or "")
+        if reply:
+            if reply.get("source_session_id"):
+                src = next((s for s in self._sessions if s["id"] == reply["source_session_id"]), None)
+                if src:
+                    return self._label(src["agent_group_id"]), self._agent_node(src["agent_group_id"])
+            if reply.get("channel_type"):
+                return channel_label(reply["channel_type"]), self._channel_node(reply["channel_type"])
+        return "User", None
 
     def _tool_event(self, watcher: SessionWatcher, state: Optional[dict]) -> Optional[ActivityEvent]:
         gid = watcher.agent_group_id
@@ -489,6 +524,8 @@ class NanoclawSource(TelemetrySource):
                 summary=f"Running {tool}",
                 status="running",
                 agent_id=gid,
+                source_node=self._agent_node(gid),
+                target_node="tool",
                 tool=str(tool),
             )
         return ActivityEvent(
@@ -500,6 +537,8 @@ class NanoclawSource(TelemetrySource):
             summary=f"{prev_tool} finished",
             status="completed",
             agent_id=gid,
+            source_node=self._agent_node(gid),
+            target_node="tool",
             tool=str(prev_tool),
         )
 
@@ -536,9 +575,11 @@ class NanoclawSource(TelemetrySource):
                 if not content:
                     continue
                 source_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                source_node = self._channel_node(row.get("channel_type"))
                 if row.get("source_session_id"):
                     src = next((s for s in self._sessions if s["id"] == row["source_session_id"]), None)
                     source_label = self._label(src["agent_group_id"]) if src else "Agent"
+                    source_node = self._agent_node(src["agent_group_id"]) if src else None
                 events.append(
                     ActivityEvent(
                         id=str(uuid4()),
@@ -546,6 +587,8 @@ class NanoclawSource(TelemetrySource):
                         kind="message",
                         source=source_label,
                         target=self._label(gid),
+                        source_node=source_node,
+                        target_node=self._agent_node(gid),
                         summary=summarize(content),
                         direction="in",
                         agent_id=gid,
@@ -555,7 +598,7 @@ class NanoclawSource(TelemetrySource):
                 content = row.get("content")
                 if not content:
                     continue
-                target_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                target_label, target_node = self._outbound_target(row, None)
                 events.append(
                     ActivityEvent(
                         id=str(uuid4()),
@@ -563,6 +606,8 @@ class NanoclawSource(TelemetrySource):
                         kind="response",
                         source=self._label(gid),
                         target=target_label,
+                        source_node=self._agent_node(gid),
+                        target_node=target_node,
                         summary=summarize(content),
                         direction="out",
                         agent_id=gid,
@@ -808,6 +853,8 @@ class NanoclawSource(TelemetrySource):
                             summary=(approval.get("title") or approval.get("action") or "Approval requested"),
                             status="pending",
                             agent_id=approval.get("agent_group_id"),
+                            source_node=self._agent_node(approval.get("agent_group_id")),
+                            target_node="admin",
                         )
                     )
             for event in sorted(events, key=lambda e: e.timestamp):
@@ -856,7 +903,7 @@ class NanoclawSource(TelemetrySource):
                 content = extract_text(row.get("content"))
                 if not content:
                     continue
-                target_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                target_label, _ = self._outbound_target(row, None)
                 rows.append(
                     {
                         "id": row["id"],

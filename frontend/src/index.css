@@ -157,3 +157,7 @@
     animation: none;
   }
 }
+
+.flow-edge-pulse {
+  stroke-dasharray: 6 5;
+}

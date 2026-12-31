@@ -17,7 +17,7 @@ from app.models import (
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "1.0.0"
+    assert SCHEMA_VERSION == "1.1.0"
 
 
 def test_frontend_types_match_backend_schema():
