@@ -13,6 +13,7 @@ from app.telemetry.nanoclaw.central import CentralReader, SchemaError
 from app.telemetry.nanoclaw.host import HostMetrics
 from app.telemetry.nanoclaw.logs import LogTailer, parse_line
 from app.telemetry.nanoclaw.source import NanoclawSource, channel_label
+from app.util import extract_text, summarize
 from app.telemetry.nanoclaw.usage import UsageTracker
 from tests.nanoclaw_fixture import make_nanoclaw_fixture
 
@@ -200,3 +201,10 @@ def test_host_metrics_and_channel_label(tmp_path: Path):
     assert sample["nanoclaw_version"] == "9.9.9"
     assert channel_label("whatsapp") == "WhatsApp"
     assert channel_label("custom_type") == "Custom Type"
+
+
+def test_extract_text_unwraps_json_envelopes():
+    assert extract_text('{"text":"Hello world","sender":"user"}') == "Hello world"
+    assert extract_text('{"action":"update_task"}').startswith('{"action"')
+    assert summarize('{"prompt":"Do the thing"}') == "Do the thing"
+    assert summarize("plain  text\nhere") == "plain text here"

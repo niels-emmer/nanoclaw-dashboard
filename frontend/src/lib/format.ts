@@ -52,7 +52,8 @@ export function formatTime(iso: string): string {
 
 export function formatShortModel(model: string | null | undefined): string {
   if (!model) return '—'
-  return model.replace(/^claude-/, '').replace(/-\d{8}$/, '')
+  const bare = model.includes('/') ? model.slice(model.lastIndexOf('/') + 1) : model
+  return bare.replace(/^claude-/, '').replace(/-\d{8}$/, '')
 }
 
 export function errorRate(value: number | null | undefined): 'ok' | 'warn' | 'bad' {

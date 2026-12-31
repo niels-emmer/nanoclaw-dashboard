@@ -90,4 +90,4 @@ class Pricing:
         return round(total / 1_000_000, 6)
 
     def note(self) -> str:
-        return "Estimated from public model rates; not a bill."
+        return "Estimated cost: runtime-recorded where available, otherwise public model rates. Not a bill."

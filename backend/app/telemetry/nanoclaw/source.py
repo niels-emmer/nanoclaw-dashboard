@@ -20,7 +20,7 @@ from ...config import Settings
 from ...logging import get_logger
 from ...models import SCHEMA_VERSION, ActivityEvent, activity_frame, snapshot_frame
 from ...pricing import Pricing
-from ...util import empty_tokens, normalize_timestamp, safe_float, summarize, utc_now_iso
+from ...util import empty_tokens, extract_text, normalize_timestamp, safe_float, summarize, utc_now_iso
 from ..base import TelemetrySource
 from .central import CentralReader, SchemaError
 from .config_files import collect_config_groups, read_config_file
@@ -834,7 +834,7 @@ class NanoclawSource(TelemetrySource):
                 continue
             inbound, outbound = watcher.recent_rows(limit=limit)
             for row in inbound:
-                content = str(row.get("content") or "")
+                content = extract_text(row.get("content"))
                 if not content:
                     continue
                 source_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
@@ -853,7 +853,7 @@ class NanoclawSource(TelemetrySource):
                     }
                 )
             for row in outbound:
-                content = str(row.get("content") or "")
+                content = extract_text(row.get("content"))
                 if not content:
                     continue
                 target_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"

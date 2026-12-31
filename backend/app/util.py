@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -26,11 +27,29 @@ def normalize_timestamp(value: Optional[str]) -> Optional[str]:
     return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def extract_text(value: Any) -> str:
+    """Unwrap JSON message envelopes ({"text": ...}, {"prompt": ...}) into display text."""
+    if value is None:
+        return ""
+    raw = str(value).strip()
+    if raw.startswith("{") and raw.endswith("}"):
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            parsed = None
+        if isinstance(parsed, dict):
+            for key in ("text", "prompt", "summary", "message", "content"):
+                candidate = parsed.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    return candidate.strip()
+    return raw
+
+
 def summarize(text: Optional[str], limit: int = 200) -> str:
     """Collapse whitespace so a feed row is always one readable line."""
     if not text:
         return ""
-    collapsed = " ".join(str(text).split())
+    collapsed = " ".join(extract_text(text).split())
     return collapsed if len(collapsed) <= limit else collapsed[: limit - 1] + "…"
 
 
