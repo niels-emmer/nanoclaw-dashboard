@@ -34,7 +34,7 @@ nginx in Docker).
   `ActivityFeed`, `AgentSheet`
 - `src/components/ops/OpsDialog.tsx` — Overview, Usage, Configuration, Logs, Backup tabs
 - `src/components/ui/` — shadcn/ui primitives (button, badge, card, tabs, sheet, dialog, …)
-- `src/lib/` — `types.ts` (mirrors `backend/app/models.py`, schema `1.0.0`),
+- `src/lib/` — `types.ts` (mirrors `backend/app/models.py`, schema `1.2.0`),
   `flowLayout.ts` (pure layered routing layout), formatting, icons, config
 - `src/hooks/` — `useDashboardStream` (WS + `/api/state` seed), `useTheme`,
   `useFetchJson`, `useElementSize`, `useNow`

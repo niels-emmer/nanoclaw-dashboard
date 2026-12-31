@@ -26,7 +26,7 @@ function Kpi({ label, value, hint }: { label: string; value: string; hint?: stri
 
 export function DisplayHeader({ snapshot, connection, now, resolvedTheme, onToggleTheme, onOpenOps }: Props) {
   const { source, agents, usage, system, instance } = snapshot
-  const running = agents.filter((a) => a.state === 'running').length
+  const running = agents.filter((a) => a.active).length
   const errors = agents.filter((a) => a.state === 'error').length
   const sourceVariant = source.mode === 'live' ? 'success' : source.mode === 'mock' ? 'warning' : 'destructive'
   const sourceLabel = source.mode === 'live' ? 'Live' : source.mode === 'mock' ? 'Mock data' : 'Unavailable'
@@ -67,9 +67,9 @@ export function DisplayHeader({ snapshot, connection, now, resolvedTheme, onTogg
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
         <Kpi
-          label="Agents active"
+          label="Agents working"
           value={`${running}/${agents.length}`}
-          hint={errors > 0 ? `${errors} agent(s) in error state` : undefined}
+          hint={errors > 0 ? `${errors} agent(s) in error state` : 'Currently processing a turn'}
         />
         <Kpi label="Context peak" value={formatPercent(usage.peak_context_percent)} hint="Highest agent context-window usage today" />
         <Kpi

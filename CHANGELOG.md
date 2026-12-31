@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Live working-state indicator (schema 1.2.0)** — `AgentSnapshot.active` +
+  `phase` (`tool | thinking | responding`). The live source derives real work
+  from heartbeats, `processing_ack` claims, Claude `container_state` and a new
+  read-only OpenCode turn-part reader (`opencode_status.py`); OpenCode tool
+  transitions emit `tool` activity events. Working nodes show a green border,
+  pulsing dot, spinner and live tool/phase ("Bash 4s", "Thinking…",
+  "Responding…"); only active turns count in the header (no more 13/14
+  "running" from stale container rows). See ADR 0034.
+
 ### Fixed
 
 - **Accurate activity pulses + edge routing (schema 1.1.0)** — `ActivityEvent` now
@@ -9,8 +20,6 @@
   an event pulses (channel↔agent or agent↔agent; tool events pulse the node
   only). Back edges are dotted and use the shared gutter (or a free row lane when
   spanning columns) so paths never hide behind boxes. See ADR 0033.
-
-### Added
 
 - **Read-only dashboard protocol (schema 1.0.0)** — `DashboardSnapshot` + `ActivityEvent`
   frames over `/ws/events`, with GET-only `/api/state`, `/api/config/tree`,

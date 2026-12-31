@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.1.0'
+export const SCHEMA_VERSION = '1.2.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -20,6 +20,8 @@ export interface AgentSnapshot {
   provider?: string | null
   model?: string | null
   state: AgentState
+  active: boolean
+  phase?: 'tool' | 'thinking' | 'responding' | null
   liveness: Liveness
   container_status?: string | null
   heartbeat_age_ms?: number | null

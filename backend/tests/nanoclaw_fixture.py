@@ -103,7 +103,8 @@ def make_nanoclaw_fixture(root: Path) -> Path:
             time_updated INTEGER NOT NULL,
             data TEXT NOT NULL
         );
-        CREATE TABLE session (id TEXT PRIMARY KEY);
+        CREATE TABLE session (id TEXT PRIMARY KEY, time_updated INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
         """
     )
     now_ms = int(time.time() * 1000)
@@ -127,6 +128,24 @@ def make_nanoclaw_fixture(root: Path) -> Path:
     ocdb.execute(
         "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
         ("oc-msg-1", "ses-1", now_ms, now_ms, oc_payload),
+    )
+    ocdb.execute("INSERT INTO session VALUES (?, ?)", ("ses-1", now_ms))
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-1",
+            "oc-msg-1",
+            "ses-1",
+            now_ms,
+            now_ms,
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {"status": "running", "time": {"start": now_ms}},
+                }
+            ),
+        ),
     )
     # Older message that must NOT be counted today.
     ocdb.execute(

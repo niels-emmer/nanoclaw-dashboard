@@ -8,6 +8,8 @@ export function makeAgent(overrides: Partial<AgentSnapshot> = {}): AgentSnapshot
     provider: 'claude',
     model: 'claude-sonnet-4-5',
     state: 'running',
+    active: true,
+    phase: 'tool',
     liveness: 'alive',
     container_status: 'running',
     heartbeat_age_ms: 2000,
@@ -35,6 +37,8 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
       label: 'Researcher',
       primary: false,
       state: 'idle',
+      active: false,
+      phase: null,
       current_tool: null,
       tool_elapsed_ms: null,
       context_percent: 12,
@@ -43,7 +47,7 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.1.0',
+    schema_version: '1.2.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
     instance: overrides.instance ?? { name: 'NanoClaw', version: '2.1.25', hostname: 'office-pc', platform: 'linux' },

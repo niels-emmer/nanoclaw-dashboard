@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useElementSize } from '@/hooks/useElementSize'
@@ -17,10 +18,17 @@ interface Props {
 
 function stateDotClass(agent: AgentSnapshot): string {
   if (agent.state === 'error') return 'bg-destructive'
-  if (agent.state === 'running' && agent.liveness === 'stale') return 'bg-warning'
-  if (agent.state === 'running') return 'bg-success'
+  if (agent.active) return 'bg-success'
   if (agent.state === 'spinning_up') return 'bg-warning'
-  return 'bg-muted-foreground/40'
+  return 'bg-muted-foreground/35'
+}
+
+function workingLabel(agent: AgentSnapshot): string {
+  if (agent.phase === 'tool' && agent.current_tool) {
+    return `${agent.current_tool}${agent.tool_elapsed_ms != null ? ` ${formatDuration(agent.tool_elapsed_ms)}` : ''}`
+  }
+  if (agent.phase === 'responding') return 'Responding…'
+  return 'Thinking…'
 }
 
 function legendDot(color: string, label: string) {
@@ -102,19 +110,21 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
     if (!agent) return null
     const isSelected = selectedAgentId === agent.id
     const isRecent = activeNodes.has(node.id) || activeNodes.has(`agent:${agent.id}`)
-    const stale = agent.state === 'running' && agent.liveness === 'stale'
+    const isActive = agent.active
     const pct = agent.context_percent
     const barColor = pct == null ? 'bg-info' : pct >= 95 ? 'bg-destructive' : pct >= 85 ? 'bg-warning' : 'bg-info'
     return (
       <button
         key={node.id}
         type="button"
+        data-active={isActive ? 'true' : 'false'}
+        data-phase={agent.phase ?? undefined}
         onClick={() => onAgentSelect(agent.id)}
-        aria-label={`${agent.label}: ${agent.state}, context ${formatPercent(agent.context_percent)}`}
+        aria-label={`${agent.label}: ${isActive ? `working, ${workingLabel(agent)}` : agent.state}, context ${formatPercent(agent.context_percent)}`}
         className={cn(
           'bg-card focus-visible:ring-ring absolute flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
           agent.state === 'error' && 'border-destructive/60',
-          stale && 'border-warning/60',
+          isActive && agent.state !== 'error' && 'border-success/50',
           isSelected && 'ring-foreground/40 ring-2',
         )}
         style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
@@ -123,7 +133,12 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
           <span aria-hidden className="border-info pointer-events-none absolute -inset-0.5 rounded-lg border-2 opacity-80 motion-safe:animate-pulse" />
         )}
         <span className="flex items-center gap-1.5">
-          <span className={cn('size-2 shrink-0 rounded-full', stateDotClass(agent))} />
+          <span className="relative flex size-2 shrink-0">
+            {isActive && (
+              <span aria-hidden className="bg-success absolute inline-flex size-full rounded-full opacity-60 motion-safe:animate-ping" />
+            )}
+            <span className={cn('relative inline-flex size-2 rounded-full', stateDotClass(agent))} />
+          </span>
           <span className="truncate text-sm font-semibold">{agent.label}</span>
           {agent.primary && (
             <Badge variant="outline" className="ml-auto h-4 shrink-0 px-1 text-[10px]">
@@ -133,12 +148,10 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
         </span>
         <span className="flex items-center justify-between gap-2">
           <span className="min-w-0 truncate">
-            {agent.current_tool ? (
-              <span className="font-mono text-xs">
-                {agent.current_tool}
-                {agent.tool_elapsed_ms != null && (
-                  <span className="text-muted-foreground"> {formatDuration(agent.tool_elapsed_ms)}</span>
-                )}
+            {isActive ? (
+              <span className="text-success inline-flex items-center gap-1 text-xs font-medium">
+                <RefreshCw className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden />
+                <span className="truncate">{workingLabel(agent)}</span>
               </span>
             ) : (
               <span className="text-muted-foreground truncate text-xs">{formatShortModel(agent.model)}</span>
@@ -185,10 +198,9 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
           </CardDescription>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {legendDot('bg-success', 'Running')}
+          {legendDot('bg-success', 'Working')}
           {legendDot('bg-muted-foreground/40', 'Idle')}
           {legendDot('bg-destructive', 'Error')}
-          {legendDot('bg-warning', 'Stale')}
         </div>
       </CardHeader>
       <div ref={ref} className="bg-muted/20 relative min-h-0 flex-1 overflow-hidden">

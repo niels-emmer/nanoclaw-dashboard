@@ -12,6 +12,7 @@ from app.telemetry.mock import MockSource
 from app.telemetry.nanoclaw.central import CentralReader, SchemaError
 from app.telemetry.nanoclaw.host import HostMetrics
 from app.telemetry.nanoclaw.logs import LogTailer, parse_line
+from app.telemetry.nanoclaw.opencode_status import OpenCodeStatusReader
 from app.telemetry.nanoclaw.source import NanoclawSource, channel_label
 from app.util import extract_text, summarize
 from app.telemetry.nanoclaw.usage import UsageTracker
@@ -26,10 +27,12 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.1.0"
+    assert snap["schema_version"] == "1.2.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
+    assert sum(1 for a in snap["agents"] if a["active"]) == 1
+    assert any(a["phase"] == "tool" for a in snap["agents"] if a["active"])
     assert source.config_groups()
     assert source.agent_messages(snap["agents"][0]["id"]) is not None
     assert source.agent_messages("nope") is None
@@ -59,6 +62,9 @@ def test_live_source_snapshot(tmp_path: Path):
     assert agents["ag-main"]["label"] == "Marvin"
     assert agents["ag-main"]["primary"] is True
     assert agents["ag-main"]["model"] == "opencode-go/deepseek-v4.1-flash"
+    assert agents["ag-main"]["active"] is True
+    assert agents["ag-main"]["phase"] == "tool"
+    assert agents["ag-main"]["current_tool"] == "Bash"
     assert agents["ag-main"]["context_tokens"] == 5200
     assert agents["ag-main"]["tokens_today"]["total"] == 7650
     assert agents["ag-main"]["cost_today_usd"] > 0.012
@@ -210,3 +216,90 @@ def test_extract_text_unwraps_json_envelopes():
     assert extract_text('{"action":"update_task"}').startswith('{"action"')
     assert summarize('{"prompt":"Do the thing"}') == "Do the thing"
     assert summarize("plain  text\nhere") == "plain text here"
+
+
+def test_opencode_status_reader_tracks_tool_and_emits_events(tmp_path: Path):
+    import os
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    reader = OpenCodeStatusReader(sessions_root)
+    status = reader.status("ag-main")
+    assert status["phase"] == "tool"
+    assert status["tool"] == "Bash"
+    assert status["running_tool"] is True
+    # First poll after initialization emits nothing for already-known parts.
+    assert reader.poll(emit=True) == []
+
+    ocdb_path = sessions_root / "ag-main" / "sess-1" / "opencode-xdg" / "opencode" / "opencode.db"
+    ocdb = sqlite3.connect(ocdb_path)
+    now_ms = int(time.time() * 1000)
+    ocdb.execute(
+        "UPDATE part SET data = ?, time_updated = ? WHERE id = 'part-1'",
+        (
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {"status": "completed", "time": {"start": now_ms - 1500, "end": now_ms}},
+                }
+            ),
+            now_ms,
+        ),
+    )
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-2",
+            "oc-msg-1",
+            "ses-1",
+            now_ms,
+            now_ms,
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "read",
+                    "state": {"status": "running", "time": {"start": now_ms}},
+                }
+            ),
+        ),
+    )
+    ocdb.commit()
+    ocdb.close()
+    future = time.time() + 5
+    os.utime(ocdb_path, (future, future))
+
+    events = reader.poll(now_ms=now_ms + 500, emit=True)
+    summaries = {event["summary"] for event in events}
+    assert "Bash completed" in summaries
+    assert "Running Read" in summaries
+    status = reader.status("ag-main")
+    assert status["phase"] == "tool"
+    assert status["tool"] == "Read"
+
+
+def test_opencode_status_reader_marks_thinking_when_turn_is_open(tmp_path: Path):
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    ocdb_path = sessions_root / "ag-main" / "sess-1" / "opencode-xdg" / "opencode" / "opencode.db"
+    ocdb = sqlite3.connect(ocdb_path)
+    now_ms = int(time.time() * 1000)
+    ocdb.execute("DELETE FROM part")
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-3",
+            "oc-msg-1",
+            "ses-1",
+            now_ms,
+            now_ms,
+            json.dumps({"type": "reasoning", "text": "thinking"}),
+        ),
+    )
+    ocdb.execute("UPDATE session SET time_updated = ?", (now_ms,))
+    ocdb.commit()
+    ocdb.close()
+    reader = OpenCodeStatusReader(sessions_root)
+    status = reader.status("ag-main")
+    assert status["phase"] == "thinking"
+    assert status["running_tool"] is False

@@ -46,7 +46,7 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric label="Instance" value={instance.version ? `v${instance.version}` : '—'} hint={`${instance.name} · ${instance.hostname ?? 'unknown host'}`} />
-        <Metric label="Sessions" value={`${system.active_sessions} / ${system.total_sessions}`} hint="running / total sessions" />
+        <Metric label="Active / sessions" value={`${system.active_sessions} / ${system.total_sessions}`} hint="working agents / total sessions" />
         <Metric
           label="Host CPU"
           value={system.cpu_percent == null ? '—' : `${system.cpu_percent.toFixed(0)}%`}
@@ -156,6 +156,7 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
                 <TableRow>
                   <TableHead className="pl-4">Agent</TableHead>
                   <TableHead>State</TableHead>
+                  <TableHead>Now</TableHead>
                   <TableHead>Model</TableHead>
                   <TableHead className="pr-4">Context</TableHead>
                 </TableRow>
@@ -163,7 +164,7 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
               <TableBody>
                 {agents.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-muted-foreground pl-4">
+                    <TableCell colSpan={5} className="text-muted-foreground pl-4">
                       No agents reported.
                     </TableCell>
                   </TableRow>
@@ -172,9 +173,22 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
                     <TableRow key={agent.id}>
                       <TableCell className="pl-4 font-medium">{agent.label}</TableCell>
                       <TableCell>
-                        <Badge variant={agent.state === 'running' ? 'success' : agent.state === 'error' ? 'destructive' : 'muted'}>
-                          {agent.state}
+                        <Badge
+                          variant={
+                            agent.state === 'error' ? 'destructive' : agent.active ? 'success' : 'muted'
+                          }
+                        >
+                          {agent.state === 'error' ? 'error' : agent.active ? 'working' : 'idle'}
                         </Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground max-w-28 truncate text-xs">
+                        {agent.active
+                          ? agent.phase === 'tool' && agent.current_tool
+                            ? `${agent.current_tool}${agent.tool_elapsed_ms != null ? ` ${Math.round(agent.tool_elapsed_ms / 1000)}s` : ''}`
+                            : agent.phase === 'responding'
+                              ? 'Responding…'
+                              : 'Thinking…'
+                          : '—'}
                       </TableCell>
                       <TableCell className="text-muted-foreground max-w-40 truncate text-xs">{agent.model ?? '—'}</TableCell>
                       <TableCell className="pr-4 tabular-nums">{formatPercent(agent.context_percent)}</TableCell>

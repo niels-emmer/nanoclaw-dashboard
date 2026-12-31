@@ -20,13 +20,6 @@ interface MessagesResponse {
   messages: AgentMessage[]
 }
 
-const STATE_LABEL: Record<string, string> = {
-  running: 'Running',
-  idle: 'Idle',
-  error: 'Error',
-  spinning_up: 'Starting',
-  unknown: 'Unknown',
-}
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -68,7 +61,8 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
   const ctx = agent.context_percent
   const ctxBar = ctx == null ? 'bg-info' : ctx >= 95 ? 'bg-destructive' : ctx >= 85 ? 'bg-warning' : 'bg-info'
   const stateVariant =
-    agent.state === 'error' ? 'destructive' : agent.state === 'running' ? 'success' : agent.state === 'spinning_up' ? 'warning' : 'muted'
+    agent.state === 'error' ? 'destructive' : agent.active ? 'success' : agent.state === 'spinning_up' ? 'warning' : 'muted'
+  const stateLabel = agent.state === 'error' ? 'Error' : agent.active ? 'Working' : agent.state === 'spinning_up' ? 'Starting' : 'Idle'
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -76,7 +70,7 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
         <SheetHeader>
           <div className="flex items-center gap-2">
             <SheetTitle className="truncate">{agent.label}</SheetTitle>
-            <Badge variant={stateVariant}>{STATE_LABEL[agent.state] ?? agent.state}</Badge>
+            <Badge variant={stateVariant}>{stateLabel}</Badge>
             {agent.primary && <Badge variant="outline">primary</Badge>}
             {agent.liveness === 'stale' && <Badge variant="warning">stale heartbeat</Badge>}
           </div>
@@ -88,10 +82,14 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
           <div className="space-y-6 p-5">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
               <Detail label="Session">{agent.session_id ?? '—'}</Detail>
-              <Detail label="Current tool">
-                {agent.current_tool
-                  ? `${agent.current_tool}${agent.tool_elapsed_ms != null ? ` · ${formatDuration(agent.tool_elapsed_ms)}` : ''}`
-                  : '—'}
+              <Detail label="Now">
+                {agent.active
+                  ? agent.phase === 'tool' && agent.current_tool
+                    ? `${agent.current_tool}${agent.tool_elapsed_ms != null ? ` · ${formatDuration(agent.tool_elapsed_ms)}` : ''}`
+                    : agent.phase === 'responding'
+                      ? 'Responding…'
+                      : 'Thinking…'
+                  : 'Idle'}
               </Detail>
               <Detail label="Last active">{formatAgo(agent.last_active, Date.now())}</Detail>
               <Detail label="Tokens today">{formatTokens(agent.tokens_today.total)}</Detail>

@@ -26,6 +26,7 @@ from .central import CentralReader, SchemaError
 from .config_files import collect_config_groups, read_config_file
 from .host import HostMetrics, instance_info
 from .logs import LogTailer
+from .opencode_status import OpenCodeStatusReader
 from .usage import UsageTracker
 
 log = get_logger(__name__)
@@ -46,6 +47,10 @@ CHANNEL_LABELS = {
     "agent": "Agent bus",
 }
 STALE_HEARTBEAT_MS = 120_000
+ACTIVE_HEARTBEAT_MS = 15_000
+OPENCODE_FRESH_MS = 15_000
+CLAIM_ACTIVE_MS = 120_000
+CLAIM_GRACE_MS = 60_000
 ERROR_STATE_TTL_S = 120
 HISTORY_LIMIT = 30
 
@@ -70,6 +75,21 @@ def _iso_to_epoch(value: Optional[str]) -> Optional[float]:
         return None
 
 
+def _sqlite_utc_epoch(value: Optional[str]) -> Optional[float]:
+    """Parse a SQLite timestamp stored as UTC-without-zone (nanoclaw convention)."""
+    if not value:
+        return None
+    try:
+        from datetime import datetime, timezone
+
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except ValueError:
+        return None
+
+
 class SessionWatcher:
     """Tails one session's inbound/outbound SQLite databases."""
 
@@ -86,6 +106,7 @@ class SessionWatcher:
         self._last_out_seq = 0
         self._container_state: Optional[dict] = None
         self._acks: Dict[str, str] = {}
+        self._processing_claims: Dict[str, str] = {}
         self._failed: set[str] = set()
         self._primed = False
 
@@ -128,8 +149,12 @@ class SessionWatcher:
                     self._last_out_seq = int(row["m"] or 0)
                     cs = conn.execute("SELECT * FROM container_state WHERE id = 1").fetchone()
                     self._container_state = dict(cs) if cs else None
-                    for r in conn.execute("SELECT message_id, status FROM processing_ack"):
+                    for r in conn.execute(
+                        "SELECT message_id, status, status_changed FROM processing_ack"
+                    ):
                         self._acks[r["message_id"]] = r["status"]
+                        if r["status"] == "processing":
+                            self._processing_claims[r["message_id"]] = r["status_changed"] or ""
                 finally:
                     conn.close()
                 self._out_mtime = self._stat_mtime(self.outbound_path)
@@ -192,12 +217,16 @@ class SessionWatcher:
                     if state != self._container_state:
                         self._container_state = state
                         result["tool"] = state
+                    current_claims: Dict[str, str] = {}
                     for row in conn.execute("SELECT message_id, status, status_changed FROM processing_ack"):
                         mid = row["message_id"]
+                        if row["status"] == "processing":
+                            current_claims[mid] = row["status_changed"] or ""
                         if self._acks.get(mid) != row["status"]:
                             self._acks[mid] = row["status"]
                             if row["status"] == "failed":
                                 result["acks_failed"].append(dict(row))
+                    self._processing_claims = current_claims
                 finally:
                     conn.close()
             except sqlite3.DatabaseError as exc:
@@ -210,6 +239,14 @@ class SessionWatcher:
         except OSError:
             return None
         return max(0, int((time.time() - mtime) * 1000))
+
+    def processing_claim_age_ms(self, now_ms: int) -> Optional[int]:
+        ages: List[int] = []
+        for raw in self._processing_claims.values():
+            ts = _sqlite_utc_epoch(raw)
+            if ts is not None:
+                ages.append(max(0, int(now_ms - ts * 1000)))
+        return min(ages) if ages else None
 
     def recent_rows(self, limit: int = 4) -> Tuple[List[dict], List[dict]]:
         inbound: List[dict] = []
@@ -259,6 +296,7 @@ class NanoclawSource(TelemetrySource):
             raise
         self.pricing = Pricing(settings.pricing_file)
         self.usage = UsageTracker(self.root, self.pricing)
+        self.opencode = OpenCodeStatusReader(self.sessions_root)
         self.logs_tailer = LogTailer(settings.logs_path)
         self.host = HostMetrics(self.root)
         self.poll_interval_s = settings.poll_interval_ms / 1000.0
@@ -633,25 +671,71 @@ class NanoclawSource(TelemetrySource):
         container_status = session.get("container_status") if session else None
         watcher = self._watchers.get(session["id"]) if session else None
         heartbeat = watcher.heartbeat_age_ms() if watcher else None
+
+        # Aggregate live signals across every session of this agent.
+        now_ms = int(now * 1000)
+        agent_watchers = [w for w in self._watchers.values() if w.agent_group_id == gid]
+        hb_ages = [age for age in (w.heartbeat_age_ms() for w in agent_watchers) if age is not None]
+        hb_min = min(hb_ages) if hb_ages else None
+        claim_ages = [
+            age
+            for age in (w.processing_claim_age_ms(now_ms) for w in agent_watchers)
+            if age is not None
+        ]
+        claim_min = min(claim_ages) if claim_ages else None
+        oc = self.opencode.status(gid)
+        oc_updated = int(oc.get("updated_ms") or 0)
+        oc_started = int(oc.get("tool_started_ms") or 0)
+        oc_running = bool(oc.get("running_tool")) and (
+            oc_started == 0 or now_ms - oc_started <= 30 * 60 * 1000
+        )
+        oc_phase = oc.get("phase")
+        hb_fresh = hb_min is not None and hb_min <= ACTIVE_HEARTBEAT_MS
+        oc_recent = oc_updated > 0 and (now_ms - oc_updated) <= OPENCODE_FRESH_MS
+        claim_active = claim_min is not None and claim_min <= CLAIM_ACTIVE_MS and (
+            hb_fresh or claim_min <= CLAIM_GRACE_MS or oc_running
+        )
+
+        tool_state = self._tool_runtime.get(gid) or {}
+        runtime_tool = tool_state.get("tool")
+        started_epoch = _iso_to_epoch(tool_state.get("started_at")) or _iso_to_epoch(
+            tool_state.get("updated_at")
+        )
+        tool_elapsed = None
+        if runtime_tool and started_epoch:
+            elapsed = max(0, int((now - started_epoch) * 1000))
+            declared = int(tool_state.get("declared_timeout_ms") or 0)
+            if elapsed <= max(declared * 2 if declared else 0, 30 * 60 * 1000):
+                tool_elapsed = elapsed
+
+        active = hb_fresh or oc_recent or oc_running or claim_active or (runtime_tool is not None and tool_elapsed is not None)
+        phase: Optional[str] = None
+        current_tool: Optional[str] = None
+        if active:
+            if oc_running and oc.get("tool"):
+                phase = "tool"
+                current_tool = str(oc["tool"])
+                started_ms = int(oc.get("tool_started_ms") or 0)
+                tool_elapsed = max(0, now_ms - started_ms) if started_ms else None
+            elif runtime_tool is not None and tool_elapsed is not None:
+                phase = "tool"
+                current_tool = str(runtime_tool)
+            elif oc_phase in ("thinking", "responding") and (oc_recent or hb_fresh or claim_active):
+                phase = oc_phase
+            else:
+                phase = "thinking"
+
         liveness = "unknown"
-        if container_status == "running" and heartbeat is not None and heartbeat <= STALE_HEARTBEAT_MS:
+        if hb_min is not None and hb_min <= STALE_HEARTBEAT_MS:
             liveness = "alive"
 
         state = "idle"
-        if container_status == "running":
+        if active:
             state = "running"
         elif container_status in ("starting", "spinning_up"):
             state = "spinning_up"
         if now - float(rt.get("last_error_ts") or 0) < ERROR_STATE_TTL_S:
             state = "error"
-
-        tool_state = self._tool_runtime.get(gid) or {}
-        current_tool = tool_state.get("tool") if state == "running" else None
-        tool_elapsed = None
-        if current_tool:
-            started = _iso_to_epoch(tool_state.get("started_at")) or _iso_to_epoch(tool_state.get("updated_at"))
-            if started:
-                tool_elapsed = max(0, int((now - started) * 1000))
 
         return {
             "id": gid,
@@ -660,11 +744,13 @@ class NanoclawSource(TelemetrySource):
             "provider": cfg.get("provider") or group.get("agent_provider"),
             "model": usage.get("model") or cfg.get("model"),
             "state": state,
+            "active": active,
+            "phase": phase,
             "liveness": liveness,
             "container_status": container_status,
-            "heartbeat_age_ms": heartbeat,
-            "current_tool": current_tool,
-            "tool_elapsed_ms": tool_elapsed,
+            "heartbeat_age_ms": hb_min if hb_min is not None else heartbeat,
+            "current_tool": current_tool if phase == "tool" else None,
+            "tool_elapsed_ms": tool_elapsed if phase == "tool" else None,
             "context_tokens": usage.get("context_tokens"),
             "context_limit": usage.get("context_limit", 200_000),
             "context_percent": usage.get("context_percent"),
@@ -802,9 +888,7 @@ class NanoclawSource(TelemetrySource):
         topology = self._build_topology(agents, primary)
         usage = self.usage.summary()
         system = self.host.sample()
-        system["active_sessions"] = sum(
-            1 for a in agents if a.get("container_status") == "running"
-        )
+        system["active_sessions"] = sum(1 for a in agents if a.get("active"))
         system["total_sessions"] = len(self._sessions)
         instance = instance_info(self.root)
         return {
@@ -833,10 +917,33 @@ class NanoclawSource(TelemetrySource):
                 log.warning("central_refresh_failed", error=str(exc))
             self.usage.poll()
             self.logs_tailer.poll()
+            now_ms = int(time.time() * 1000)
+            opencode_events = self.opencode.poll(now_ms=now_ms)
             tick: Dict[str, dict] = {}
             for sid, watcher in list(self._watchers.items()):
                 tick[sid] = watcher.poll()
             events = self._collect_events(tick)
+            for item in opencode_events:
+                gid = item.get("agent_id")
+                if not gid or gid not in self._groups:
+                    continue
+                events.append(
+                    ActivityEvent(
+                        id=str(uuid4()),
+                        timestamp=item["timestamp"],
+                        kind=item["kind"],
+                        source=self._label(gid),
+                        target="tool",
+                        source_node=self._agent_node(gid),
+                        target_node="tool",
+                        summary=item["summary"],
+                        status=item["status"],
+                        agent_id=gid,
+                        tool=item.get("tool"),
+                        duration_ms=item.get("duration_ms"),
+                    )
+                )
+                self._bump_activity(gid, item["timestamp"])
 
             # New pending approvals -> activity events
             for approval in self._central.get("approvals", []):

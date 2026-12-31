@@ -97,9 +97,9 @@ class MockSource(TelemetrySource):
                 "context_tokens": 12000 + index * 3500,
                 "context_limit": 200_000,
                 "model": "claude-sonnet-4-5",
-                "state": "running" if agent_id in (primary, "coder") else "idle",
-                "current_tool": "Read" if agent_id in (primary, "coder") else None,
-                "tool_started": time.time() - 3000 if agent_id in (primary, "coder") else None,
+                "state": "running" if agent_id == primary else "idle",
+                "current_tool": "Read" if agent_id == primary else None,
+                "tool_started": time.time() - 3000 if agent_id == primary else None,
                 "activity_count": self._rng.randint(2, 18),
                 "last_active": utc_now_iso(),
             }
@@ -190,6 +190,11 @@ class MockSource(TelemetrySource):
         active_id = agents[self._tick % len(agents)]
         state = self._agents[active_id]
         tool = TOOLS[self._tick % len(TOOLS)]
+        for aid, other in self._agents.items():
+            if aid != active_id and other["state"] == "running":
+                other["state"] = "idle"
+                other["current_tool"] = None
+                other["tool_started"] = None
         state["state"] = "running"
         state["current_tool"] = tool
         state["tool_started"] = now
@@ -254,12 +259,6 @@ class MockSource(TelemetrySource):
                     "content": text,
                 }
             )
-        # Keep other agents decaying back to idle
-        if self._tick % 3 == 0:
-            for aid in agents:
-                if aid != active_id and self._agents[aid]["state"] == "running" and self._rng.random() < 0.4:
-                    self._agents[aid]["state"] = "idle"
-                    self._agents[aid]["current_tool"] = None
         if self._tick % 12 == 0:
             line = {"timestamp": time.strftime("%H:%M:%S"), "level": "INFO", "text": f"[{time.strftime('%H:%M:%S')}.000] INFO heartbeat ok"}
             self._logs.append(line)
@@ -282,6 +281,7 @@ class MockSource(TelemetrySource):
             for key in ("input", "output", "cache_read", "cache_write"):
                 totals[key] += tokens[key]
             total_cost += state["cost"]
+            active = state["state"] == "running"
             elapsed = None
             if state.get("current_tool") and state.get("tool_started"):
                 elapsed = int((now - state["tool_started"]) * 1000)
@@ -293,7 +293,9 @@ class MockSource(TelemetrySource):
                     "provider": "mock",
                     "model": state["model"],
                     "state": state["state"],
-                    "liveness": "alive" if agent_id == primary else "unknown",
+                    "active": active,
+                    "phase": "tool" if active and state.get("current_tool") else ("thinking" if active else None),
+                    "liveness": "alive" if active else "unknown",
                     "container_status": "running" if state["state"] == "running" else "stopped",
                     "heartbeat_age_ms": 4000 if agent_id == primary else None,
                     "current_tool": state["current_tool"] if state["state"] == "running" else None,

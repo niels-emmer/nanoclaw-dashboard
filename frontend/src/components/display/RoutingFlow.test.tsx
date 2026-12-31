@@ -17,7 +17,7 @@ describe('RoutingFlow', () => {
     )
     expect(screen.getByText('Routing')).toBeInTheDocument()
     expect(screen.getByText('WhatsApp')).toBeInTheDocument()
-    const marvin = screen.getByRole('button', { name: /Marvin: running/ })
+    const marvin = screen.getByRole('button', { name: /Marvin: working/ })
     fireEvent.click(marvin)
     expect(onAgentSelect).toHaveBeenCalledWith('ag-marvin')
   })
@@ -97,5 +97,30 @@ describe('RoutingFlow active edge highlighting', () => {
       <RoutingFlow snapshot={snapshot} activities={[activity]} selectedAgentId={null} onAgentSelect={vi.fn()} />,
     )
     expect(container.querySelectorAll('path.flow-edge-pulse')).toHaveLength(0)
+  })
+})
+
+describe('RoutingFlow active working indicator', () => {
+  it('shows phase labels for working agents and keeps idle agents quiet', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent({ id: 'ag-thinking', label: 'Thinker', active: true, phase: 'thinking', current_tool: null, tool_elapsed_ms: null }),
+        makeAgent({ id: 'ag-responding', label: 'Writer', active: true, phase: 'responding', current_tool: null, tool_elapsed_ms: null }),
+        makeAgent({ id: 'ag-idle', label: 'Sleeper', active: false, phase: null, state: 'idle', current_tool: null, tool_elapsed_ms: null }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-thinking'], active_agents: 1 }],
+        edges: [],
+      },
+    })
+    const { container } = render(
+      <RoutingFlow snapshot={snapshot} activities={[]} selectedAgentId={null} onAgentSelect={vi.fn()} />,
+    )
+    expect(screen.getAllByText('Thinking…').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Responding…').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('button[data-active="true"]')).toHaveLength(2)
+    const idle = screen.getByRole('button', { name: /Sleeper: idle/ })
+    expect(idle).toHaveAttribute('data-active', 'false')
+    expect(screen.getByText('Working')).toBeInTheDocument()
   })
 })
