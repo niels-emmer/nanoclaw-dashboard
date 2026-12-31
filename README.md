@@ -1,74 +1,120 @@
 # Nanoclaw Dashboard
 
+[![CI](https://github.com/niels-emmer/nanoclaw-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/niels-emmer/nanoclaw-dashboard/actions/workflows/ci.yml)
+[![Security](https://github.com/niels-emmer/nanoclaw-dashboard/actions/workflows/security.yml/badge.svg)](https://github.com/niels-emmer/nanoclaw-dashboard/actions/workflows/security.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)](backend/pyproject.toml)
 [![Node 22.23.2](https://img.shields.io/badge/Node-22.23.2-blue?logo=node.js)](frontend/package.json)
 
-Read-only, single-screen observability wallboard for **NanoClaw**: see what your
-agents are doing right now, who is delegating to whom, what it costs, and what
-needs attention — on one 1080p display, in light or dark.
+> Read-only, single-screen 1080p wallboard for NanoClaw: see what your agents
+> are doing right now, who is delegating to whom, what it costs, and what needs
+> attention — in light or dark.
+
+**Live demo:** <https://nanoclaw-dashboard-demo.macjuu.com> — the demo mock
+profile with synthetic data, kept in sync with the latest green `main`.
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="Nanoclaw Dashboard dark theme" width="720" />
+  <img src="docs/screenshot.png" alt="Nanoclaw Dashboard dark theme on the public demo instance" width="720" />
   <br />
-  <em>Dark theme · mock demo data</em>
+  <em>Dark theme · public demo instance (synthetic mock data)</em>
 </p>
 
 <p align="center">
-  <img src="docs/screenshot-light.png" alt="Nanoclaw Dashboard light theme" width="720" />
+  <img src="docs/screenshot-light.png" alt="Nanoclaw Dashboard light theme on the public demo instance" width="720" />
   <br />
-  <em>Light theme · mock demo data</em>
+  <em>Light theme · public demo instance (synthetic mock data)</em>
 </p>
+
+NanoClaw has no general HTTP API, so this dashboard reads a NanoClaw checkout
+directly and **read-only** — its SQLite databases, session logs, OpenCode
+usage database and `logs/nanoclaw.log` — and turns them into one glanceable
+screen: a KPI header, a layered routing flow (channels → primary agents →
+agent-to-agent links), a filterable live activity feed, agent drill-down and
+an on-demand Operations view. Mock mode is clearly labelled; a failing live
+source shows an explicit error and never silently falls back to fake data.
+The HTTP surface is GET-only and the backup tools are host-side.
 
 ## Features
 
-- **Layered routing flow** — the real topology: human channels (WhatsApp, Matrix,
-  Mobile, CLI, …) → primary agents → agent-to-agent links, with live tool state,
-  context bars and activity pulses. No guessed “orchestrator”.
-- **KPI header** — active agents, peak context usage, tokens today, estimated
-  cost today, host CPU/memory, clock and connection state.
-- **Attention banner** — pending approvals, stale heartbeats, context pressure
-  (≥85%) and recent log errors surface without cluttering the wall.
-- **Live activity feed** — questions, replies, tool calls, approvals and errors,
+- **Layered routing flow** — the real topology from NanoClaw wiring and
+  destinations: channels → primary agents → agent links, with per-agent tool
+  state, context bars and routed activity pulses (only the edge actually in use
+  highlights).
+- **KPI header + attention banner** — active agents, peak context, tokens and
+  estimated cost today, host CPU/memory, pending approvals, tool timeouts,
+  context pressure and log errors.
+- **Live activity feed** — messages, replies, tool calls, approvals and errors,
   filterable by All / Messages / Tools / Alerts.
-- **Agent drill-down** — click any agent to inspect state, session, model,
-  skills, token/context usage and recent messages.
-- **Operations view** — on-demand full-screen tabs: Overview (host, sessions,
-  channels, agents), Usage (tokens, context, estimated $), Configuration
-  (markdown browser), Logs (tail + level filter), Backup instructions.
-- **Real token & context usage** — incremental tail of Claude-style session
-  JSONL, costed against an editable pricing table. Clearly labelled as an estimate.
-- **Light + dark flat theme** — Tailwind v4 + shadcn/ui components, self-hosted
-  Geist fonts, no CDN.
-- **Read-only by design** — no write endpoints, no secrets in the bundle; the
-  nanoclaw mount is read-only. Mock mode is clearly labelled and live failure
-  never silently falls back to fake data.
-- **Docker / demo profiles** — mock `default` and `demo` profiles for local
-  development and a self-contained public demo.
+- **Agent drill-down** — click any agent for state, session, model, skills,
+  token/context usage and recent messages.
+- **Operations view** — read-only tabs for Overview (host, sessions, channels,
+  agents), Usage (per-agent and per-model), Configuration markdown browser,
+  Logs tail and backup CLI instructions.
+- **Token, context and cost usage** — incremental reader for OpenCode session
+  databases and Claude-style JSONL, with recorded costs or an editable pricing
+  estimate. Never presented as a bill.
+- **Flat light + dark theme** — Tailwind CSS v4, shadcn/ui primitives,
+  self-hosted Geist fonts; no CDN.
+- **Docker + public demo mode** — mock `default`/`demo` profiles, a
+  proxy-only demo compose override and a CI-gated sync script.
 
-## Quick Start
+## Tech stack
+
+| Layer | Tools |
+|---|---|
+| Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic Settings, stdlib `sqlite3`, structlog |
+| Frontend | React 19, TypeScript 7, Vite 8, Tailwind CSS 4, shadcn/ui + Radix primitives, lucide-react |
+| Data | Read-only SQLite (`data/v2.db`, session `inbound/outbound.db`, OpenCode `opencode.db`), JSONL, log tail |
+| Tests | pytest (backend), Vitest + Testing Library (frontend), Playwright (manual browser QA) |
+| Delivery | Docker + Docker Compose, nginx (static SPA + `/ws` + `/api` proxy) |
+
+## Quick start
+
+### Prerequisites
+
+- Python **3.11+**
+- Node **22.23.2** — `scripts/install_dashboard.sh` downloads it into
+  `.tools/node`; no system Node upgrade is required
+- macOS or Linux
+
+### Install and run (mock demo data)
 
 ```bash
+git clone https://github.com/niels-emmer/nanoclaw-dashboard.git
+cd nanoclaw-dashboard
 ./scripts/install_dashboard.sh
 ```
 
-Then run the backend and frontend in two terminals:
+The install script creates `.venv`, installs backend and frontend
+dependencies, vendors Node 22.23.2 into `.tools/node`, and runs the backend
+tests plus frontend lint/build. Then start two terminals:
 
 ```bash
-# Terminal 1 — backend (mock demo profile by default)
+# Terminal 1 — backend on :8000 (mock demo profile)
 source .venv/bin/activate
 cd backend
 NANOCLAW_MOCK_PROFILE=demo uvicorn app.main:app --reload --port 8000
 
-# Terminal 2 — frontend
+# Terminal 2 — frontend on :5173, from the repo root
+export PATH="$PWD/.tools/node/bin:$PATH"
 cd frontend
 npm run dev
 ```
 
-Open **http://localhost:5173**. The Vite dev server proxies `/api` and `/ws` to
-`http://localhost:8000`, so no env vars are needed.
+Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
+`http://localhost:8000`.
 
-### Manual setup
+**Verify:**
+
+```bash
+curl -s http://localhost:8000/health
+# {"status":"ok","source":"mock","schema_version":"1.1.0"}
+```
+
+The header should show a **Mock data** badge and the routing flow should
+render with live activity streaming in.
+
+### Manual setup (without the install script)
 
 ```bash
 # Backend
@@ -76,83 +122,123 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
 cd backend && pytest
 
-# Frontend (Node 22.23.2)
+# Frontend (Node 22.23.2 on PATH)
 npm --prefix frontend ci
-npm --prefix frontend run dev
 ```
 
-Prerequisites: Python 3.11+, Node 22.23.2. The install script vendors Node into
-`.tools/node`.
+Then use the same two-terminal run commands as above.
 
 ## Docker
 
 ```bash
 cp .env.example .env
-docker compose up --build
+docker compose up --build -d
 ```
 
 - Frontend: <http://localhost:4173>
 - Backend health: <http://localhost:8000/health>
-- API docs: [API.md](API.md) · live OpenAPI at <http://localhost:8000/openapi.json>
+- API reference: [API.md](API.md) · live OpenAPI at <http://localhost:8000/openapi.json>
 
-The frontend nginx proxies `/ws/` and `/api/` to the backend. Adjust ports in
-`.env`.
+The default `.env.example` runs the mock profile and needs no NanoClaw
+checkout. For live mode set `NANOCLAW_ENABLED=true` and
+`NANOCLAW_HOST_DATA=/absolute/path/to/nanoclaw` (mounted read-only at
+`/nanoclaw`). The frontend nginx proxies `/ws/` and `/api/` to the backend.
 
-### Demo instance
+### Public demo instance
 
-For a self-contained public demo with no nanoclaw host:
+The self-contained demo override removes host ports and the NanoClaw mount and
+attaches the frontend to an external reverse-proxy network:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d
 ```
 
-Exposes only the frontend on an external proxy network (`NANOCLAW_PROXY_NETWORK`
-in the host's gitignored `.env`); no host ports, no nanoclaw mount. The demo
-host can stay in sync with `main` via `scripts/sync_demo.sh` (CI-gated,
-rollback on failed health check). See [docs/DEMO.md](docs/DEMO.md).
+It requires `NANOCLAW_PROXY_NETWORK` (and, for a public domain,
+`NANOCLAW_ALLOWED_ORIGINS`) in the host's gitignored `.env`. See
+[docs/DEMO.md](docs/DEMO.md) for the full guide and the CI-gated
+`scripts/sync_demo.sh` sync workflow.
+
+## Configuration
+
+Copy `.env.example` to `.env`; all backend settings use the `NANOCLAW_` prefix.
+Host-specific values stay in the gitignored `.env` and are never committed.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BACKEND_PORT` | `8000` | Published backend port (Compose) |
+| `FRONTEND_PORT` | `4173` | Published frontend port (Compose) |
+| `VITE_BACKEND_WS_URL` | empty | Override WebSocket URL baked at frontend build time; blank = same-origin `/ws/events` |
+| `NANOCLAW_ENABLED` | `false` | `true` = live read-only NanoClaw source; `false` = mock source |
+| `NANOCLAW_ROOT` | `~/nanoclaw` | NanoClaw checkout read by the backend when run directly (Compose overrides it to `/nanoclaw`) |
+| `NANOCLAW_MOCK_PROFILE` | `default` | Mock content profile: `default` or `demo` |
+| `NANOCLAW_APP_NAME` | `Nanoclaw Dashboard Backend` | FastAPI/OpenAPI title (optional) |
+| `NANOCLAW_POLL_INTERVAL_MS` | `1000` | Source poll and snapshot cadence (200–10000 ms) |
+| `NANOCLAW_MAX_CLIENTS` | `50` | Maximum concurrent WebSocket clients |
+| `NANOCLAW_EVENT_BUFFER_SIZE` | `100` | Activity frames buffered for reconnecting clients (0–500) |
+| `NANOCLAW_ALLOWED_ORIGINS` | empty | Comma-separated explicit browser origins; blank = same-host LAN origins only. Public demos must list their domain |
+| `NANOCLAW_PRICING_FILE` | unset | JSON override for model pricing and context limits (see `backend/app/pricing.py`) |
+| `NANOCLAW_LOGS_FILE` | `<root>/logs/nanoclaw.log` | Log file tailed by the live source |
+| `NANOCLAW_HOST_DATA` | `.` | Host path mounted read-only at `NANOCLAW_CONTAINER_DATA`; point at your NanoClaw checkout for live Compose mode |
+| `NANOCLAW_CONTAINER_DATA` | `/nanoclaw` | In-container mount path for the NanoClaw checkout |
+| `NANOCLAW_PROXY_NETWORK` | empty | External reverse-proxy Docker network name (demo override only) |
+
+The backup CLI reads `NANOCLAW_BACKUP_PASSPHRASE` for the encrypted `env`
+category (see [docs/BACKUP.md](docs/BACKUP.md)).
+
+## Usage
+
+- **Display mode** (default): 1080p wallboard with the routing flow and live
+  activity feed. Click an agent or feed item to inspect it.
+- **Operations**: use the **Operations** button in the header for read-only
+  Overview, Usage, Configuration, Logs and Backup tabs.
+- **Query the API**:
+
+```bash
+curl -s http://localhost:8000/health
+# {"status":"ok","source":"mock","schema_version":"1.1.0"}
+
+curl -s http://localhost:8000/api/state | head -c 200
+# {"schema_version":"1.1.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+
+curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
+```
+
+The full HTTP and WebSocket contract lives in [API.md](API.md).
 
 ## Connect to a real NanoClaw install
 
-Enable live mode and point the backend at your nanoclaw checkout (read-only):
+Point the backend at a read-only NanoClaw checkout:
 
 ```ini
 NANOCLAW_ENABLED=true
-NANOCLAW_ROOT=/absolute/path/to/nanoclaw
+NANOCLAW_HOST_DATA=/absolute/path/to/nanoclaw   # Compose bind source
+NANOCLAW_ROOT=/absolute/path/to/nanoclaw        # when running backend directly
 ```
-
-The backend mounts/reads:
 
 | Source | What it reads |
 |---|---|
 | `data/v2.db` | agent groups, container configs, sessions, messaging groups/wirings, agent destinations, pending approvals |
 | `data/v2-sessions/*/*/{inbound,outbound}.db` | messages, tool state, processing acks, delivery failures, heartbeats |
-| `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's token usage, cost and current context window (OpenCode DB + Claude-style JSONL) |
-| `logs/nanoclaw.log` | log tail + recent error alerts |
-| `package.json`, `/proc` | nanoclaw version, CPU, memory, disk, uptime |
+| `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's tokens, recorded cost and context window |
+| `logs/nanoclaw.log` | log tail and recent error alerts |
+| `package.json`, `/proc` | NanoClaw version, CPU, memory, disk, uptime |
 
-If the live source cannot be opened (missing DB, missing required tables),
+If the live source cannot be opened (missing database or required tables),
 `/health` reports `degraded`, the snapshot source is `unavailable`, and the UI
 shows an explicit error banner — it does **not** show mock agents.
 
-Optional settings: `NANOCLAW_ALLOWED_ORIGINS` (comma-separated explicit browser
-origins; blank = same-host LAN only), `NANOCLAW_PRICING_FILE`,
-`NANOCLAW_LOGS_FILE`, `NANOCLAW_POLL_INTERVAL_MS`. See [.env.example](.env.example)
-and [API.md](API.md).
-
-### Usage & cost estimate
-
-Token counts come from assistant messages in OpenCode session DBs
-(`opencode.db`) and Claude-style session JSONL files. Context % is the latest
-assistant turn's context tokens against the configured context limit. Cost uses
-OpenCode's recorded cost when present, otherwise it is an **estimate** from
-`backend/app/pricing.py` (USD per million input/output/cache-read/cache-write
-tokens, overridable via `NANOCLAW_PRICING_FILE`). Groups using harnesses without
-those records show “—”. It is not a bill.
+**Usage and cost:** tokens come from assistant messages in OpenCode session
+databases and Claude-style JSONL. Context % is the latest assistant turn's
+context tokens against the configured limit. Cost uses OpenCode's recorded cost
+where available, otherwise an estimate from `backend/app/pricing.py` (USD per
+million input/output/cache-read/cache-write tokens, overridable via
+`NANOCLAW_PRICING_FILE`). Harnesses without those records show “—”. It is not a
+bill.
 
 ## Backups (host-side CLI)
 
-Backup/restore is **not exposed over HTTP** anymore. It lives in the backend
-library with a CLI you run on the nanoclaw host, from the backend virtualenv:
+Backup/restore is **not exposed over HTTP**. Run the CLI on the NanoClaw host
+from the backend virtualenv:
 
 ```bash
 cd backend
@@ -165,11 +251,10 @@ python -m app.backup.cli plan --root ~/nanoclaw --backup-dir ~/nanoclaw-backups 
 python -m app.backup.cli restore-script --backup-dir ~/nanoclaw-backups <backup-id> --output restore.sh
 ```
 
-Restore scripts run on the nanoclaw host (`bash restore.sh plan|import|restore`).
+Restore scripts run on the NanoClaw host (`bash restore.sh plan|import|restore`).
 Categories: `full, agents, orchestrator, channels, users, memory, tasks, env,
-history`; the `env` category encrypts `.env` and needs a passphrase via
-`NANOCLAW_BACKUP_PASSPHRASE` or an interactive prompt. Full details:
-[docs/BACKUP.md](docs/BACKUP.md).
+history`; `env` encrypts `.env` and needs `NANOCLAW_BACKUP_PASSPHRASE` or an
+interactive prompt. See [docs/BACKUP.md](docs/BACKUP.md).
 
 ## Security
 
@@ -178,56 +263,103 @@ history`; the `env` category encrypts `.env` and needs a passphrase via
 - Read-only API: no POST/PUT/PATCH/DELETE routes; no writable mounts in Compose.
 - Origin validation allows loopback / private-LAN origins only (or the explicit
   `NANOCLAW_ALLOWED_ORIGINS` allowlist); public hostnames are rejected even when
-  `Origin` matches `Host`.
-- No secrets are built into the frontend bundle; CSP is self-only (no CDN).
+  `Origin` matches `Host`, which blocks DNS-rebinding pages.
+- No secrets are built into the frontend bundle; the shipped nginx config uses
+  a self-only CSP (no CDN).
 - See [SECURITY.md](SECURITY.md) and
   [docs/threat-models/2026-12-31.md](docs/threat-models/2026-12-31.md).
 
-## Project layout
+## Repository structure
 
 ```
-backend/app/
-  main.py                 FastAPI app, lifespan loop, read-only routes, WS
-  config.py               NANOCLAW_* settings
-  security.py             strict origin validation
-  events.py               snapshot + activity hub
-  models.py               protocol models (schema 1.1.0)
-  pricing.py              model pricing + context limits
-  telemetry/
-    base.py               TelemetrySource interface + UnavailableSource
-    mock.py               mock source (default / demo profiles)
-    nanoclaw/
-      source.py           live source, session watchers, topology, alerts
-      central.py          read-only v2.db reader + schema probe
-      usage.py            incremental JSONL token/context tracker
-      logs.py             log tailer
-      host.py             /proc + version metrics
-      config_files.py     allow-listed config markdown reader
-  backup/                 backup/restore library + host-side CLI
-frontend/src/
-  components/ui/          shadcn/ui primitives
-  components/display/     DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, AgentSheet
-  components/ops/         OpsDialog (Overview, Usage, Configuration, Logs, Backup)
-  hooks/                  useDashboardStream, useTheme, useFetchJson, ...
-  lib/                    flowLayout, types, format, channels, activityMeta
-  index.css               Tailwind v4 + light/dark design tokens
-docs/
-  ARCHITECTURE.md         system design + data flow
-  BACKUP.md               host-side backup/restore reference
-  decision-log.md         ADRs
-  threat-models/          STRIDE analyses (latest: 2026-12-31)
-  DEMO.md                 demo deployment guide
+nanoclaw-dashboard/
+├── backend/
+│   ├── app/                  # FastAPI app, protocol models, security, pricing
+│   │   ├── telemetry/        # mock source + live nanoclaw readers
+│   │   └── backup/           # backup/restore library + host-side CLI
+│   ├── tests/                # pytest suite with synthetic nanoclaw fixture
+│   └── requirements.txt      # exact-pinned Python deps
+├── frontend/
+│   ├── src/
+│   │   ├── components/ui/    # shadcn/ui primitives
+│   │   ├── components/display/ # header, banner, routing flow, feed, agent sheet
+│   │   ├── components/ops/   # Operations dialog
+│   │   ├── hooks/            # WS stream, theme, fetch, layout helpers
+│   │   └── lib/              # flow routing, types, formatting
+│   ├── nginx.conf            # static SPA + /ws + /api proxy + CSP
+│   └── package.json
+├── docs/                     # ARCHITECTURE, DEMO, BACKUP, ADRs, threat models, screenshots
+├── scripts/                  # install, demo sync, README check, wiki sync, repo id
+├── docker-compose.yml        # backend + frontend stack
+├── docker-compose.demo.yml   # proxy-only mock demo override
+├── API.md / ARCHITECTURE docs / SECURITY.md / THIRD_PARTY.md / CHANGELOG.md
+├── .env.example              # configuration template (copy to .env)
+└── AGENTS.md                 # repo conventions for coding agents
 ```
 
-## Checks
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `./scripts/install_dashboard.sh` | One-shot local setup: venv, vendored Node 22.23.2, deps, backend tests, frontend lint/build |
+| `./scripts/sync_demo.sh` | CI-gated update of a demo host checkout to `origin/main` with rebuild, health check and rollback |
+| `./scripts/sync_wiki.sh` | Mirror `docs/` to the GitHub Wiki |
+| `./scripts/repo_id.sh` | Resolve the GitHub owner/repo identifier |
+| `scripts/check-readme.sh` | Structural README check (sections, links, placeholders) |
+| `npm run dev` (frontend) | Vite dev server on `:5173` |
+| `npm run build` (frontend) | TypeScript check + production bundle |
+| `npm run lint` (frontend) | oxlint |
+| `npm test` (frontend) | Vitest suite |
+| `npm run preview` (frontend) | Serve the built bundle locally |
+| `cd backend && pytest` | Backend test suite |
+| `cd backend && python -m app.backup.cli …` | Host-side backup/restore CLI |
+
+## Testing
 
 ```bash
 cd backend && pytest
 cd frontend && npm run lint && npm run build && npm test
+bash scripts/check-readme.sh
 ```
 
-Docker Compose smoke check: `docker compose config` and
-`docker compose -f docker-compose.yml -f docker-compose.demo.yml config`.
+- **Backend** covers routes/origin rules, WebSocket frames, mock and
+  fixture-backed live sources, schema guard, usage readers, log tailer, pricing
+  and the backup library/CLI.
+- **Frontend** covers the flow layout/routing geometry, active-edge
+  highlighting, activity filters, header, attention banner and theme hook.
+- **CI** (`.github/workflows/ci.yml`) runs backend tests, frontend lint/build/
+  tests and the README check on every push and PR; the Security workflow runs
+  `pip-audit`, `npm audit --audit-level=high` and TruffleHog secret scanning.
+- Browser QA is done manually with Playwright against the demo profile at
+  1920×1080 and 1280×720 in both themes.
+
+## Deployment
+
+- **Live wallboard (trusted LAN/VPN):** on the host, `git pull origin main &&
+  docker compose up --build -d`. Verify `curl http://127.0.0.1:8000/health`
+  reports `source: live` and the frontend loads on `:4173`.
+- **Public demo:** the demo host runs `scripts/sync_demo.sh` on a 10-minute
+  cron; it deploys only after the required CI checks are green, verifies health
+  and the frontend title, and rolls back on failure. See [docs/DEMO.md](docs/DEMO.md).
+- **Releases:** pushed `v*` tags create a GitHub Release (`.github/workflows/release.yml`);
+  see [CHANGELOG.md](CHANGELOG.md).
+
+## Troubleshooting
+
+- **Live mode shows “Unavailable”** — check `NANOCLAW_ROOT` / `NANOCLAW_HOST_DATA`
+  points at a NanoClaw checkout with `data/v2.db`, and that the read-only mount
+  includes required tables. `curl http://localhost:8000/health` reports
+  `degraded` with the source mode.
+- **Public demo WebSocket closes with 4003** — the browser origin is not
+  allowed. Set `NANOCLAW_ALLOWED_ORIGINS=https://your-demo-domain` in the host
+  `.env` and restart the stack.
+- **`npm` / `vite` fails with an unsupported Node version** — use the vendored
+  Node: `export PATH="$PWD/.tools/node/bin:$PATH"`.
+- **Port already in use** — change `BACKEND_PORT` / `FRONTEND_PORT` in `.env`
+  for Compose, or the `--port` flags for local dev.
+- **Mock mode shows no usage data** — mock profiles emit synthetic usage;
+  live usage requires OpenCode session DBs or Claude-style JSONL for today, so
+  idle or other-harness agents show “—”.
 
 ## Documentation map
 
@@ -235,10 +367,11 @@ Docker Compose smoke check: `docker compose config` and
 |---|---|
 | [API.md](API.md) | HTTP endpoints, WebSocket frames, snapshot schema |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Design, data flow, routing layout, security |
+| [docs/DEMO.md](docs/DEMO.md) | Self-contained demo deployment + sync workflow |
 | [docs/BACKUP.md](docs/BACKUP.md) | Host-side backup/restore CLI |
-| [docs/DEMO.md](docs/DEMO.md) | Self-contained demo deployment |
 | [docs/decision-log.md](docs/decision-log.md) | Architecture Decision Records |
 | [docs/threat-models/2026-12-31.md](docs/threat-models/2026-12-31.md) | Current STRIDE analysis |
+| [frontend/README.md](frontend/README.md) | Frontend-specific notes |
 | [SECURITY.md](SECURITY.md) | Reporting and security controls |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Dependency ledger |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

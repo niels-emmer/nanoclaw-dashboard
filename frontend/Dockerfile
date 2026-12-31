@@ -2,8 +2,7 @@ FROM node:22.23.2 AS builder
 WORKDIR /app
 
 COPY frontend/package*.json ./
-RUN npm install --include=optional \
-    && npm install --no-save @rolldown/binding-linux-x64-gnu lightningcss-linux-x64-gnu
+RUN npm ci --include=optional
 
 COPY frontend/ ./
 
