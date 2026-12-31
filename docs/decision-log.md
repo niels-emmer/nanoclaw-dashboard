@@ -339,3 +339,33 @@ Document architectural decisions here (lightweight ADRs). Each entry cites ratio
   - `THIRD_PARTY.md`, `CHANGELOG.md` and this log record the new exact versions; `source-map-js` moved 1.2.2→1.3.0, `undici` stays 8.12.4.
   - No application code changes were required by the bumps — no source or test compatibility fixes needed.
   - No telemetry schema or transport change; no `schema_version` bump. No new direct dependencies.
+
+## 0028 – Read-only dashboard protocol v1 (2026-12-31)
+- **Status**: Accepted
+- **Context**: The previous event schema (0.3.0) JSON-encoded structured data inside `payload.meta`, forced the frontend to rebuild all state in a reducer, and silently fell back to mock telemetry when the live source failed. The backup HTTP surface carried write routes and a client-baked token.
+- **Decision**: Replace the stream with a `DashboardSnapshot` + `ActivityEvent` protocol (`schema_version` `1.0.0`): a full snapshot once per poll plus immediate activity frames; REST GET endpoints for on-demand detail (`/api/state`, config tree/file, logs, agent messages). Live source failures produce an explicit `unavailable` snapshot and a degraded `/health`; mock is only used when `NANOCLAW_ENABLED=false`. All write/backup HTTP routes and tokens are removed.
+- **Consequences**: Read-only API (GET + WS only). Frontend state logic shrinks to a stream hook. `models.py`/`types.ts` are the mirrored contract. Histories of snapshot frames are bounded in `EventHub`. Non-Claude harnesses show “—” for usage.
+
+## 0029 – shadcn/ui + Tailwind v4 flat light/dark rebuild (2026-12-31)
+- **Status**: Accepted
+- **Context**: The UI was dark-only (theme hardcoded), used 1,313 lines of bespoke CSS plus leftover HeroUI tokens, Google Fonts CDN, gradients/glows and 10–12 px labels; the roster strip duplicated nodes and clipped at 1080p.
+- **Decision**: Adopt shadcn/ui component blocks on Tailwind v4 (Radix primitives, CSS-variable tokens, `.dark` class), self-hosted Geist Sans/Mono via Fontsource, and a flat palette with semantic status tokens. Layout: KPI header, conditional attention banner, ~60% routing flow, ~40% activity feed; Operations in a full-screen dialog with tabs. Theme defaults to `system`, persisted in `nanoclaw-theme`.
+- **Consequences**: New runtime dependencies (all MIT/Apache-2.0/OFL-1.1, ledger updated) and no CDN calls. Self-hosted fonts increase bundle by ~150 KB. Both themes must be verified for contrast and at 1280×720 as well as 1920×1080.
+
+## 0030 – Layered routing flow replaces the orchestrator tree (2026-12-31)
+- **Status**: Accepted
+- **Context**: The old tree assumed a single orchestrator; live topology is channels → primary agents → agent-to-agent links (14 agents, 26 edges, 5 channel types all wired to Marvin), and “orchestrator” was guessed from names or the first group.
+- **Decision**: Render the real topology as layers computed by a pure function: channel buckets → primary agents (wired to channels) → agents by BFS depth from primaries, with oversized layers split into extra columns; disconnected agents go to an Unlinked tray; back edges are dashed. Nodes are accessible HTML buttons over an SVG edge layer, scaled to fit. Pulses highlight nodes/edges touched by recent activity; reduced motion disables them.
+- **Consequences**: No fake hierarchy; channels are aggregated per type with chat counts. Very large graphs compress via scaling and node collapse into extra columns; a future limit for extreme agent counts can add a "+N more" tray.
+
+## 0031 – Token/context/cost usage from Claude-style session JSONL (2026-12-31)
+- **Status**: Accepted
+- **Context**: Nanoclaw's central/session DBs do not persist token usage; a wall display needs cost and context pressure. Claude Code session JSONL files under `data/v2-sessions/<agent>/.claude-shared/projects/**/*.jsonl` contain assistant `message.usage` entries.
+- **Decision**: Incrementally tail those files: first discovery reads backwards from EOF only to local midnight today (skipping files older than today), then follows appended bytes by offset/inode, deduping assistant message ids. Compute context = input + cache_read + cache_creation from the latest assistant turn; compute estimated cost from a model-prefix pricing table (`backend/app/pricing.py`, overridable via `NANOCLAW_PRICING_FILE`). Totals reset at local day rollover; context survives. Unknown models count tokens but are excluded from cost and listed in the UI.
+- **Consequences**: Accurate token counts for Claude-style logs with negligible steady-state IO; other harnesses show no usage. Cost is an estimate, never a bill; pricing must be updated as rates change. Daily totals are memory-only (recomputed after restart).
+
+## 0032 – Backup/restore moved to host-side CLI (2026-12-31)
+- **Status**: Accepted
+- **Context**: Backup/restore accounted for ~40% of the backend and introduced the only write surface, an optional shared token baked into the frontend bundle, and a writable Compose volume on a read-only dashboard.
+- **Decision**: Remove `/api/backup/*`, `NANOCLAW_BACKUP_TOKEN`, `VITE_BACKUP_TOKEN`, the backup volume and the BackupRestore UI. Keep the backup library and expose it as `python -m app.backup.cli create|list|plan|restore-script` run from the backend virtualenv on the nanoclaw host. Operations → Backup only documents the CLI; no actions.
+- **Consequences**: Dashboard is strictly read-only with no writable mounts. Backups require host shell access (appropriate for an operator task); CLI JSON goes to stdout, logs to stderr. `docs/BACKUP.md` and tests cover the CLI paths.

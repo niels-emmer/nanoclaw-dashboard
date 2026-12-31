@@ -6,28 +6,24 @@ describe('useTheme', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.className = ''
-    document.documentElement.removeAttribute('data-theme')
+    document.documentElement.style.colorScheme = ''
   })
 
-  it('applies default dark theme to documentElement', () => {
-    const { result } = renderHook(() => useTheme('dark'))
-    expect(result.current.theme).toBe('dark')
-    expect(result.current.resolvedTheme).toBe('dark')
+  it('applies the system preference (dark) by default and persists toggle', () => {
+    const { result } = renderHook(() => useTheme())
+    expect(result.current.resolved).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    act(() => result.current.toggleTheme())
+    expect(result.current.theme).toBe('light')
+    expect(localStorage.getItem('nanoclaw-theme')).toBe('light')
+    expect(document.documentElement.classList.contains('light')).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
   })
 
-  it('persists theme changes to localStorage and updates documentElement', () => {
-    const { result } = renderHook(() => useTheme('dark'))
-
-    act(() => {
-      result.current.setTheme('light')
-    })
-
-    expect(localStorage.getItem('heroui-theme')).toBe('light')
-    expect(result.current.resolvedTheme).toBe('light')
-    expect(document.documentElement.classList.contains('dark')).toBe(false)
-    expect(document.documentElement.classList.contains('light')).toBe(true)
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+  it('honours a stored theme', () => {
+    localStorage.setItem('nanoclaw-theme', 'light')
+    const { result } = renderHook(() => useTheme())
+    expect(result.current.theme).toBe('light')
+    expect(result.current.resolved).toBe('light')
   })
 })

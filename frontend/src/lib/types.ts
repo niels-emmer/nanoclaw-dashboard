@@ -1,165 +1,180 @@
-export type EventType = 'question' | 'response' | 'agent_status' | 'activity_update' | 'delivery_update' | 'approval_pending' | 'topology_snapshot' | 'instance_info' | 'config_snapshot'
-export type AgentState = 'spinning_up' | 'idle' | 'running' | 'error'
-export type ToolCategory = 'thinking' | 'reading' | 'writing' | 'executing' | 'network' | 'waiting'
-export type Liveness = 'alive' | 'stale' | 'dead' | 'unknown'
+export const SCHEMA_VERSION = '1.0.0'
 
-export interface ToolUsage {
-  name: string
-  category: ToolCategory
-  active: boolean
-}
+export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
+export type Liveness = 'alive' | 'stale' | 'unknown'
+export type ActivityKind = 'message' | 'response' | 'tool' | 'delivery' | 'approval' | 'error' | 'system'
+export type SourceMode = 'live' | 'mock' | 'unavailable'
 
-export interface TelemetryPayload {
-  summary: string
-  duration_ms?: number | null
-  status: 'running' | 'completed' | 'error' | 'pending' | 'processing' | 'delivered' | 'failed'
-  meta?: Record<string, string> | null
-
-  // Activity / tool state
-  current_tool?: string | null
-  tool_elapsed_ms?: number | null
-  tool_timeout_ms?: number | null
-
-  // Agent capabilities
-  provider?: string | null
-  model?: string | null
-  skills?: string[] | null
-
-  // Liveness
-  container_status?: string | null
-  heartbeat_age_ms?: number | null
-
-  // Processing / delivery
-  retry_count?: number | null
-  delivery_status?: string | null
-
-  // Approvals
-  approval_action?: string | null
-  approval_title?: string | null
-}
-
-export interface TelemetryEvent {
-  id: string
-  timestamp: string
-  type: EventType
-  source: string
-  target: string
-  payload: TelemetryPayload
-  agent_state?: AgentState | null
-  schema_version?: string
+export interface TokenTotals {
+  input: number
+  output: number
+  cache_read: number
+  cache_write: number
+  total: number
 }
 
 export interface AgentSnapshot {
   id: string
   label: string
-  state: AgentState | 'unknown'
-  lastSummary: string
-  lastEventType: EventType | null
-  lastUpdated: number
-  firstSeen: number
-  activityCount: number
-  lastEventSource: string | null
-  lastEventTarget: string | null
-  outboundTargets: string[]
-  inboundSources: string[]
-  skills: string[]
-
-  // NEW: live ops fields
-  currentTool: string | null
-  currentToolCategory: ToolCategory
-  toolElapsedMs: number | null
-  toolTimeoutMs: number | null
-  tools: ToolUsage[]
+  folder?: string | null
+  provider?: string | null
+  model?: string | null
+  state: AgentState
   liveness: Liveness
-  containerStatus: string | null
-  heartbeatAgeMs: number | null
-  provider: string | null
-  model: string | null
-  uptimeMs: number | null
-  pendingApprovals: number
-  errorCount: number
+  container_status?: string | null
+  heartbeat_age_ms?: number | null
+  current_tool?: string | null
+  tool_elapsed_ms?: number | null
+  context_tokens?: number | null
+  context_limit: number
+  context_percent?: number | null
+  tokens_today: TokenTotals
+  cost_today_usd?: number | null
+  activity_count: number
+  last_active?: string | null
+  session_id?: string | null
+  skills: string[]
+  primary: boolean
 }
 
-export interface EdgePulse {
-  id: string
-  source: string
-  target: string
-  type: EventType
-  timestamp: number
-}
-
-export interface TopologyData {
-  channels: Array<{ id: string; type: string; agents: string[] }>
-  a2aEdges: Array<{ source: string; target: string }>
-  tree?: { root: string; children: Record<string, string[]> }
-}
-
-// ---- Instance details (instance_info / config_snapshot events) ----
-
-export interface InstanceHost {
-  hostname?: string
-  platform?: string
-  pythonVersion?: string
-  container?: string
-}
-
-export interface InstanceResources {
-  cpuPercent?: number
-  memoryUsedMb?: number
-  memoryTotalMb?: number
-  diskUsedMb?: number
-  diskTotalMb?: number
-}
-
-export interface InstanceAgent {
+export interface ChannelBucket {
   id: string
   label: string
-  state: string
-  /** Config folder name (e.g. "dm-with-niels") — links the agent to its groups/<folder> tree. */
-  folder?: string
+  count: number
+  agent_ids: string[]
+  active_agents: number
 }
 
-export interface InstanceMetrics {
-  messagesTotal?: number
-  errorsTotal?: number
-  tokenBufferUsed?: number
-  tokenBufferLimit?: number
-  timeToResetMs?: number
-  activeAgents?: number
+export interface TopologyEdge {
+  source: string
+  target: string
+}
+
+export interface Topology {
+  channels: ChannelBucket[]
+  edges: TopologyEdge[]
+}
+
+export interface Alert {
+  id: string
+  kind: string
+  severity: 'warning' | 'error'
+  title: string
+  detail: string
+  agent_id?: string | null
+}
+
+export interface SourceStatus {
+  mode: SourceMode
+  ok: boolean
+  detail: string
 }
 
 export interface InstanceInfo {
-  version?: string
-  uptimeMs?: number
-  host?: InstanceHost
-  resources?: InstanceResources
-  skills?: string[]
-  models?: string[]
-  agents?: InstanceAgent[]
-  tools?: string[]
-  metrics?: InstanceMetrics
-  /** Local timestamp (ms) when this snapshot was received — for live ticking. */
-  receivedAt?: number
+  name: string
+  version?: string | null
+  hostname?: string | null
+  platform?: string | null
 }
 
-/** One resource sample for the sparkline strip, derived from instance_info. */
-export interface ResourceSample {
-  t: number
-  cpu: number
-  memPct: number
-  diskPct: number
+export interface SystemHealth {
+  hostname?: string | null
+  nanoclaw_version?: string | null
+  cpu_percent?: number | null
+  memory_used_mb?: number | null
+  memory_total_mb?: number | null
+  disk_used_gb?: number | null
+  disk_total_gb?: number | null
+  active_sessions: number
+  total_sessions: number
+  uptime_seconds?: number | null
 }
 
-export interface ConfigFile {
+export interface ModelUsage {
+  model: string
+  tokens: TokenTotals
+  cost_usd: number
+}
+
+export interface UsageSummary {
+  tokens_today: TokenTotals
+  cost_today_usd: number
+  cost_complete: boolean
+  peak_context_percent?: number | null
+  unknown_models: string[]
+  pricing_note: string
+  by_model: ModelUsage[]
+}
+
+export interface DashboardSnapshot {
+  schema_version: string
+  generated_at: string
+  source: SourceStatus
+  instance: InstanceInfo
+  agents: AgentSnapshot[]
+  topology: Topology
+  usage: UsageSummary
+  system: SystemHealth
+  alerts: Alert[]
+}
+
+export interface ActivityEvent {
   id: string
+  timestamp: string
+  kind: ActivityKind
+  source: string
+  target: string
+  summary: string
+  direction: 'in' | 'out'
+  status: string
+  agent_id?: string | null
+  tool?: string | null
+  duration_ms?: number | null
+}
+
+export interface LogLine {
+  timestamp?: string | null
+  level: string
+  text: string
+}
+
+export interface AgentMessage {
+  id: string
+  timestamp?: string | null
+  direction: 'in' | 'out'
+  source: string
+  target: string
+  content: string
+  status?: string | null
+}
+
+export interface ConfigFileMeta {
   path: string
   name: string
-  /** File content — not included in config_snapshot (metadata only); fetched on demand. */
-  content?: string
 }
 
 export interface ConfigGroup {
   id: string
   label: string
-  files: ConfigFile[]
+  files: ConfigFileMeta[]
 }
+
+export interface ConfigFileContent {
+  path: string
+  name: string
+  content: string
+}
+
+export interface SnapshotFrame {
+  type: 'snapshot'
+  schema_version: string
+  data: DashboardSnapshot
+}
+
+export interface ActivityFrame {
+  type: 'activity'
+  schema_version: string
+  event: ActivityEvent
+}
+
+export type DashboardFrame = SnapshotFrame | ActivityFrame

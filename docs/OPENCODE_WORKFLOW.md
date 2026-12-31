@@ -108,10 +108,11 @@ this tight loop so they can inspect each change on the live box:
 5. Verify the host is healthy (`curl :8000/health`, frontend title on :4173).
 
 Notes:
-- The host runs `NANOCLAW_ENABLED=true` (real data), so the tree renders the
-  real agent hierarchy and channel traffic.
-- Only real human channels (whatsapp/matrix/etc.) route to the Human node;
-  internal `channel:agent` routes to the orchestrator.
+- The host runs `NANOCLAW_ENABLED=true` (real data), so the routing flow renders
+  the real channels, agents and agent-to-agent links.
+- Topology is rendered as a layered routing flow: human channels → primary
+  agents → agent-to-agent links; there is no separate Human node or guessed
+  orchestrator.
 - If SSH access is needed, the host alias is stored in the orchestrator's
   memory; do not store or echo credentials in prompts or logs.
 

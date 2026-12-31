@@ -1,0 +1,123 @@
+import { Activity, Moon, RotateCw, SlidersHorizontal, Sun, TriangleAlert } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatClock, formatCost, formatPercent, formatTokens } from '@/lib/format'
+import type { ConnectionState } from '@/hooks/useDashboardStream'
+import type { DashboardSnapshot } from '@/lib/types'
+
+interface Props {
+  snapshot: DashboardSnapshot
+  connection: ConnectionState
+  now: number
+  resolvedTheme: 'light' | 'dark'
+  onToggleTheme: () => void
+  onOpenOps: () => void
+}
+
+function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="flex flex-col leading-tight" title={hint}>
+      <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">{label}</span>
+      <span className="text-lg font-semibold tabular-nums">{value}</span>
+    </div>
+  )
+}
+
+export function DisplayHeader({ snapshot, connection, now, resolvedTheme, onToggleTheme, onOpenOps }: Props) {
+  const { source, agents, usage, system, instance } = snapshot
+  const running = agents.filter((a) => a.state === 'running').length
+  const errors = agents.filter((a) => a.state === 'error').length
+  const sourceVariant = source.mode === 'live' ? 'success' : source.mode === 'mock' ? 'warning' : 'destructive'
+  const sourceLabel = source.mode === 'live' ? 'Live' : source.mode === 'mock' ? 'Mock data' : 'Unavailable'
+  const version = instance.version ? `v${instance.version}` : null
+
+  return (
+    <header className="bg-card flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border px-4 py-2">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="bg-primary text-primary-foreground grid size-9 shrink-0 place-items-center rounded-lg">
+          <Activity className="size-5" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="text-base leading-tight font-semibold tracking-tight">NanoClaw</h1>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge variant={sourceVariant} className="cursor-default">
+                  {sourceLabel}
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{source.detail || source.mode}</TooltipContent>
+            </Tooltip>
+            {connection !== 'connected' && (
+              <Badge variant="outline" className="text-warning gap-1">
+                {connection === 'reconnecting' ? <RotateCw className="size-3 animate-spin" /> : null}
+                {connection === 'connecting' ? 'Connecting' : 'Reconnecting'}
+              </Badge>
+            )}
+          </div>
+          <div className="text-muted-foreground truncate text-xs">
+            {instance.hostname ?? 'nanoclaw'}
+            {version ? ` · ${version}` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div className="hidden h-8 w-px bg-border sm:block" />
+
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+        <Kpi
+          label="Agents active"
+          value={`${running}/${agents.length}`}
+          hint={errors > 0 ? `${errors} agent(s) in error state` : undefined}
+        />
+        <Kpi label="Context peak" value={formatPercent(usage.peak_context_percent)} hint="Highest agent context-window usage today" />
+        <Kpi
+          label="Tokens today"
+          value={formatTokens(usage.tokens_today.total)}
+          hint={`Input ${formatTokens(usage.tokens_today.input)} · Output ${formatTokens(usage.tokens_today.output)} · Cache read ${formatTokens(usage.tokens_today.cache_read)}`}
+        />
+        <Kpi label="Est. cost today" value={formatCost(usage.cost_today_usd)} hint={usage.pricing_note || 'Estimated, not a bill'} />
+        <div className="hidden items-center gap-x-5 2xl:flex">
+          <Kpi
+            label="Host CPU"
+            value={system.cpu_percent == null ? '—' : `${system.cpu_percent.toFixed(0)}%`}
+            hint={system.hostname ?? undefined}
+          />
+          <Kpi
+            label="Memory"
+            value={
+              system.memory_used_mb != null && system.memory_total_mb
+                ? `${Math.round((system.memory_used_mb / system.memory_total_mb) * 100)}%`
+                : '—'
+            }
+            hint={
+              system.memory_used_mb != null && system.memory_total_mb
+                ? `${(system.memory_used_mb / 1024).toFixed(1)} / ${(system.memory_total_mb / 1024).toFixed(1)} GB`
+                : undefined
+            }
+          />
+        </div>
+      </div>
+
+      <div className="ml-auto flex items-center gap-2">
+        {errors > 0 && (
+          <Badge variant="destructive" className="gap-1">
+            <TriangleAlert className="size-3" />
+            {errors} error{errors > 1 ? 's' : ''}
+          </Badge>
+        )}
+        <span className="text-muted-foreground font-mono text-sm tabular-nums" aria-label="Clock">
+          {formatClock(now)}
+        </span>
+        <Button variant="ghost" size="icon" onClick={onToggleTheme} aria-label="Toggle light or dark theme" title="Toggle theme">
+          {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
+        <Button variant="outline" size="sm" onClick={onOpenOps}>
+          <SlidersHorizontal className="size-4" />
+          Operations
+        </Button>
+      </div>
+    </header>
+  )
+}

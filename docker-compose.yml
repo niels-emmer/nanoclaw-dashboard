@@ -4,18 +4,13 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     env_file: .env
-    # Run as the host user so backups/ (archives + restore scripts) are owned
-    # by the operator, not root. Set NANOCLAW_UID/GID to the host user's ids.
-    user: "${NANOCLAW_UID:-0}:${NANOCLAW_GID:-0}"
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
     environment:
       NANOCLAW_ROOT: ${NANOCLAW_CONTAINER_DATA:-/nanoclaw}
-      NANOCLAW_BACKUP_DIR: /backups
     volumes:
+      # Read-only: the dashboard never writes to the nanoclaw tree.
       - ${NANOCLAW_HOST_DATA:-../nanoclaw}:${NANOCLAW_CONTAINER_DATA:-/nanoclaw}:ro
-      # Writable backup folder inside the dashboard repo (never the nanoclaw data).
-      - ${BACKUP_DIR:-./backups}:/backups
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
     restart: unless-stopped
 
   frontend:
@@ -24,7 +19,6 @@ services:
       dockerfile: frontend/Dockerfile
       args:
         VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-}
-        VITE_BACKUP_TOKEN: ${VITE_BACKUP_TOKEN:-}
     depends_on:
       - backend
     ports:

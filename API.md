@@ -3,156 +3,131 @@
 > Machine-readable description for agent integration. Keep this file current — agents read it instead of probing the service.
 
 Base URL: `http://localhost:8000` (Docker: `${BACKEND_PORT:-8000}`)
-Auth: none by default (deploy behind a trusted network/VPN — see `docs/threat-models/2026-07-25.md`); the backup surface additionally supports an optional shared secret (`NANOCLAW_BACKUP_TOKEN` → `X-Backup-Token` header)
-Version: 2026-09-21
+Auth: none. Trusted-LAN / VPN deployment only, strictly **read-only** (GET + WebSocket; no write routes).
+Schema version: `1.0.0`
 
 ## OpenAPI spec
 
-The service is FastAPI and serves a machine-generated OpenAPI 3.1 spec at the conventional path:
+- Spec: `GET /openapi.json`
+- Docs UI: `GET /docs`
+- ReDoc: `GET /redoc`
 
-- **Spec**: `GET /openapi.json`
-- **Swagger UI**: `GET /docs`
-- **ReDoc**: `GET /redoc`
+FastAPI omits WebSocket routes from its generated schema, so the app's
+`openapi()` override adds `/ws/events` as a `get` operation with a `101`
+response. This file is the source of truth for the WebSocket protocol.
 
-Note: the spec covers both HTTP routes and the `/ws/events` WebSocket endpoint (documented as a `get` operation with a `101` response, since OpenAPI cannot express WebSocket semantics natively). This file is the source of truth for the full WebSocket protocol.
+## Security model
+
+- **Read-only surface**: there are no POST/PUT/PATCH/DELETE routes. Backup and
+  restore moved to the host-side CLI (`docs/BACKUP.md`), not HTTP.
+- **Origin validation** on every `/api/*` route and `/ws/events`:
+  - Requests without an `Origin` header (curl, scripts, health probes) are allowed.
+  - Browser origins are allowed only when the hostname is loopback, a private IP,
+    a link-local address, a single-label LAN hostname, or `*.local`.
+  - `NANOCLAW_ALLOWED_ORIGINS` (comma-separated) replaces the LAN default with an explicit allowlist.
+  - Public hostnames are rejected even when `Origin` matches `Host`, which blocks DNS-rebinding pages.
+  - Rejected WebSocket connections are accepted and closed with code **4003** (HTTP gets 403).
+- **Max clients**: `NANOCLAW_MAX_CLIENTS` (default 50); excess sockets close with 4003.
+- **No secrets** live in the frontend bundle. `NANOCLAW_BACKUP_TOKEN` / `VITE_BACKUP_TOKEN` no longer exist.
 
 ## Endpoints
 
 ### GET /health
 
-Liveness probe. Returns `{ "status": "ok" }`.
+Returns `{ "status": "ok" | "degraded", "source": "live" | "mock" | "unavailable", "schema_version": "1.0.0" }`.
+`degraded` means `NANOCLAW_ENABLED=true` but the nanoclaw source could not be opened; it never silently falls back to mock data.
 
-Params: none
+### GET /api/state
 
-Example:
-
-```bash
-curl -X GET "http://localhost:8000/health"
-# {"status":"ok"}
-```
+Returns the current `DashboardSnapshot` (same shape as the WS `snapshot` frame's `data`).
+Origin-checked.
 
 ### WS /ws/events
 
-WebSocket stream of canonical telemetry events (orchestrator → agents → sub-agents conversation). This is the main data channel consumed by the frontend SPA.
+Dashboard stream. On connect:
+1. the latest `snapshot` frame (if one is ready; waits up to 2 s),
+2. buffered recent `activity` frames (oldest first, up to `NANOCLAW_EVENT_BUFFER_SIZE`, default 100),
+3. then live frames as they occur.
 
-**Connection**
+Clients are read-only; inbound frames are ignored.
 
-- URL: `ws://localhost:8000/ws/events` (or `wss://` behind TLS)
-- Origin validation: the `Origin` header must be loopback (`localhost`, `127.0.0.1`, `::1`), a `.local` mDNS host, a private/LAN IP, or match the `Host` header. Rejected origins are accepted then immediately closed with WebSocket close code **4003**.
-- On connect, the server flushes the buffered event history (up to `NANOCLAW_EVENT_BUFFER_SIZE`, default 100 events) before streaming live events.
-- Max concurrent clients: `NANOCLAW_MAX_CLIENTS` (default 50). Excess connections are also accepted then closed with code 4003.
-- Clients are read-only: the server ignores inbound text frames.
-
-**Message shape** (JSON, one event per frame):
+**Frames**
 
 ```json
-{
+{ "type": "snapshot", "schema_version": "1.0.0", "data": { "...": "DashboardSnapshot" } }
+```
+
+```json
+{ "type": "activity", "schema_version": "1.0.0", "event": {
   "id": "uuid",
-  "timestamp": "ISO-8601",
-  "type": "question",
-  "source": "agent:researcher",
-  "target": "orchestrator",
-  "payload": { "summary": "...", "status": "running", "current_tool": "Bash" },
-  "agent_state": "running",
-  "schema_version": "0.3.0"
-}
+  "timestamp": "2026-12-31T10:00:00Z",
+  "kind": "message | response | tool | delivery | approval | error | system",
+  "source": "WhatsApp",
+  "target": "Marvin",
+  "summary": "…",
+  "direction": "in | out",
+  "status": "info | running | completed | pending | failed",
+  "agent_id": "ag-… | null",
+  "tool": "Bash | null",
+  "duration_ms": null
+} }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | string | Globally unique event identifier |
-| `timestamp` | string | ISO-8601 timestamp |
-| `type` | enum | See event types below |
-| `source` | string | Sender node id (e.g. `agent:researcher`, `orchestrator`, `human:whatsapp`) |
-| `target` | string | Recipient node id |
-| `payload` | object | `summary` (max 240 chars), `status`, optional `duration_ms`, `meta`, tool state (`current_tool`, `tool_elapsed_ms`, `tool_timeout_ms`), capabilities (`provider`, `model`, `skills`), liveness (`container_status`, `heartbeat_age_ms`), delivery (`retry_count`, `delivery_status`), approvals (`approval_action`, `approval_title`) |
-| `agent_state` | enum \| null | `spinning_up`, `idle`, `running`, `error` |
-| `schema_version` | string | Event schema version (bump on breaking changes) |
+`snapshot` is emitted once per poll (~1 s) with the full current state; `activity` frames are emitted immediately per event.
 
-**Event types** (`type` field):
+**DashboardSnapshot**
 
-| Type | Meaning |
-|------|---------|
-| `question` | Agent asks a question |
-| `response` | Agent answers |
-| `agent_status` | Agent state change |
-| `activity_update` | Tool/activity progress |
-| `delivery_update` | Message delivery outcome |
-| `approval_pending` | Approval request awaiting human action |
-| `topology_snapshot` | Full agent hierarchy snapshot |
-| `instance_info` | Instance details + metrics snapshot (periodic) |
-| `config_snapshot` | User/group configuration files (periodic) |
+| Field | Description |
+|---|---|
+| `schema_version` | `"1.0.0"` |
+| `generated_at` | Server UTC ISO timestamp |
+| `source` | `{ mode: "live" \| "mock" \| "unavailable", ok: boolean, detail: string }` |
+| `instance` | `{ name, version, hostname, platform }` |
+| `agents[]` | Per-agent: `id, label, folder, provider, model, state, liveness, container_status, heartbeat_age_ms, current_tool, tool_elapsed_ms, context_tokens, context_limit, context_percent, tokens_today{input,output,cache_read,cache_write,total}, cost_today_usd, activity_count, last_active, session_id, skills[], primary` |
+| `topology.channels[]` | `{ id, label, count, agent_ids[], active_agents }` — messaging chat counts aggregated per channel type |
+| `topology.edges[]` | `{ source, target }` — agent-to-agent destinations |
+| `usage` | `{ tokens_today, cost_today_usd, cost_complete, peak_context_percent, unknown_models[], pricing_note, by_model[{model, tokens, cost_usd}] }` |
+| `system` | `{ hostname, nanoclaw_version, cpu_percent, memory_used_mb, memory_total_mb, disk_used_gb, disk_total_gb, active_sessions, total_sessions, uptime_seconds }` |
+| `alerts[]` | `{ id, kind, severity: "warning" \| "error", title, detail, agent_id? }` — approvals, stale heartbeats, high context (≥85%), recent log errors, source degraded |
 
-**Snapshot payloads** (`instance_info` / `config_snapshot`) carry their structured data as JSON-encoded strings in `payload.meta`, mirroring the `topology_snapshot` convention:
+`state` values: `running | idle | error | spinning_up | unknown`. `liveness` values: `alive | stale | unknown`.
+`agent.primary` marks agents wired to at least one messaging channel (the frontend uses them as the routing-flow root layer).
+Timestamps are normalized to UTC ISO; nanoclaw's naive local SQLite timestamps are interpreted as host-local time.
 
-- `instance_info` → `meta.instance` — JSON object with `version`, `uptimeMs`, `host` (`hostname`, `platform`, `pythonVersion`, `container`), `resources` (`cpuPercent`, `memoryUsedMb`, `memoryTotalMb`, `diskUsedMb`, `diskTotalMb`), `skills[]`, `models[]` (`provider/model`), `agents[]` (`id`, `label`, `folder`, `state` — `folder` is the config folder name linking the agent to its `groups/<folder>` tree), `tools[]`, and `metrics` (`messagesTotal`, `errorsTotal`, `tokenBufferUsed`, `tokenBufferLimit`, `timeToResetMs`, `activeAgents`). Fields may be absent when the source cannot provide them (e.g. token metrics on the real nanoclaw source).
-- `config_snapshot` → `meta.groups` — JSON array of groups (`id`, `label`, `files[]`), each file with `id`, `path`, and `name` (**metadata only — no content**). The real source collects config-relevant markdown only — the `groups/` subtree (agent instructions, memory, projects), the `container/` subtree (shared CLAUDE.md, skills, excluding `agent-runner` source), and root-level `*.md` (AGENTS.md, CLAUDE.md) — grouped by directory with the `groups/` prefix stripped from labels. Conversation logs are excluded. File contents are fetched on demand via `GET /api/config/file`.
+### GET /api/config/tree
 
-Both snapshot types are emitted periodically by the mock source (~10/40 ticks) and the real nanoclaw source (~15/60 ticks, plus once on connect) and are excluded from the frontend activity history.
+Returns `{ "groups": [{ "id", "label", "files": [{ "path", "name" }] }] }` for
+markdown config under `groups/`, `container/` (excluding `agent-runner`) and root
+docs (`AGENTS.md`, `CLAUDE.md`, `README.md`). Metadata only; bodies are fetched on demand. Mock mode returns sample groups.
 
-### GET /api/config/file
+### GET /api/config/file?path=…
 
-Serves a single config file's content for the instance-details browser (the `config_snapshot` event carries metadata only).
+Returns `{ "path", "name", "content" }` (content capped at 20,000 characters).
+Only allow-listed markdown paths under the nanoclaw root are served; anything
+else (traversal, absolute paths, non-markdown, excluded dirs) returns 404.
 
-- Query param: `path` — the file's relative path under the nanoclaw root (e.g. `groups/builder/instructions.prepend.md`).
-- Response: `{ "path": "...", "name": "...", "content": "..." }` (content capped at 20 KB).
-- Security: origin validated like the WebSocket endpoint (403 on disallowed origin); path traversal and non-`.md` files rejected (404); only files under the nanoclaw root are served. In mock mode it serves the generated mock config files.
+### GET /api/logs?limit=200&level=ERROR
 
-### Backup / restore (`/api/backup/*`)
+Returns `{ "lines": [{ "timestamp", "level", "text" }] }`, newest last.
+`limit` 1–500; `level` accepts a comma-separated filter (`ERROR`, `WARN`, `INFO`).
+Tails `<NANOCLAW_ROOT>/logs/nanoclaw.log` (override with `NANOCLAW_LOGS_FILE`), ANSI-stripped,
+rotation-safe, capped at 300 lines. Log lines can contain conversation text — treat the endpoint as sensitive LAN data.
 
-Backup and restore of nanoclaw configuration. Backups read the read-only nanoclaw mount and write archives + restore scripts into the dashboard's writable backup folder (`NANOCLAW_BACKUP_DIR`, mounted at `/backups` in Docker). Restore is executed by a host-side `restore.sh` generated next to each archive — the dashboard never writes to the nanoclaw data folder.
+### GET /api/agents/{agent_id}/messages?limit=50
 
-All endpoints are origin-validated like `/api/config/file` (403 on disallowed origin). When `NANOCLAW_BACKUP_TOKEN` is set, every backup request must also carry it in the `X-Backup-Token` header (401 otherwise). `GET /api/backup/status` returns **200 with `enabled: false`** in mock mode; the other five endpoints return **503** when `NANOCLAW_ENABLED=false`.
+Returns `{ "agent_id", "messages": [{ "id", "timestamp", "direction": "in"|"out", "source", "target", "content", "status"? }] }`
+from up to the 3 most recently active sessions of that agent (newest first, content capped at 4,000 chars).
+404 for unknown agent ids. Read-only view of `messages_in` / `messages_out` in session DBs.
 
-**Categories** (`full`, `agents`, `orchestrator`, `channels`, `users`, `memory`, `tasks`, `env`, `history`):
+## Error conventions
 
-| Category | Contents |
-|----------|----------|
-| `full` | Everything below + raw `data/v2.db` + `container/CLAUDE.md` |
-| `agents` | `agent_groups`, `container_configs`, `agent_destinations`, `agent_message_policies`, scoped `user_roles`/`agent_group_members`, and `groups/<folder>/` files (excludes generated `CLAUDE.md`/`container.json`). With `agent_ids` → only those groups. **Configuration only**: working data (`work`/`repos`/`projects`/`conversations`), transient dirs (`.pnpm-store`, `.claude-fragments`, `.claude-shared`), build caches (`.next`, `dist`, `build`, `.cache`), and files over 10 MiB are excluded (skipped files are listed in the manifest `notes`). |
-| `orchestrator` | `agent_destinations`, `agent_message_policies`, `messaging_groups`, `messaging_group_agents`, `user_dms`, plus the orchestrator group's folder |
-| `channels` | `messaging_groups`, `messaging_group_agents`, `user_dms` |
-| `users` | `users`, `user_roles`, `agent_group_members` |
-| `memory` | `groups/*/memory/` trees |
-| `tasks` | `kind='task'` rows from session mailboxes (with session routing) |
-| `env` | `.env` — **requires a passphrase**; encrypted with openssl AES-256-CBC (PBKDF2) |
-| `history` | `data/v2-sessions/` (conversation history, opt-in) |
+- HTTP errors use FastAPI's `{ "detail": "..." }` shape (403 origin, 404 unknown file/agent, 422 validation).
+- WebSocket origin/max-client rejections use close code `4003`.
 
-**`GET /api/backup/status`** — `{ "enabled": bool, "backup_dir": str, "categories": [{id, label}] }`. Returns 200 with `enabled: false` in mock mode.
+## Configuration
 
-**`POST /api/backup`** — body `{ "categories": [...], "agent_ids"?: [...], "passphrase"?: str }`. Creates an archive `backup-<ts>.tar.gz` + executable `backup-<ts>.sh` in the backup folder. Returns metadata (`backup_id`, `filename`, `script`, `size`, `categories`, `schema_version`, `encrypted`, …). 400 for unknown categories, unknown `agent_ids`, or a missing passphrase with `env`; 404 when the nanoclaw central DB is missing.
-
-**`GET /api/backup`** — `{ "backups": [metadata…] }`, newest first.
-
-**`GET /api/backup/download/{backup_id}`** — streams the archive (`application/gzip`). 404 for unknown/invalid ids.
-
-**`POST /api/backup/plan`** — body `{ "backup_id": str }`. Computes a conflict plan against the current target: per-item `action` ∈ `create | skip | overwrite | replace` with a reason, plus a summary (`full_restore`, counts, `schema_version`). 404 for unknown backup; 422 for a missing/invalid `backup_id`; 400 for an unsafe archive.
-
-**`POST /api/backup/restore-script`** — body `{ "backup_id": str }`. Returns `{ "backup_id", "script_path", "script" }` — the host-side restore script (already written next to the archive at creation). Run it on the nanoclaw host: `bash backups/<id>.sh plan|restore|import [--yes] [--overwrite] [--passphrase …]`. `restore` requires a full-system backup (contains `data/v2.db`); use `import` for partial category backups.
-
-**Channel routing convention**: `source`/`target` ids of the form `channel:<name>` (e.g. `human:whatsapp`, `human:matrix`) are real human channels and route to the Human node; `channel:agent` is internal and routes to the orchestrator.
-
-Example (Python, `websockets`):
-
-```python
-import asyncio, json
-import websockets
-
-async def main():
-    async with websockets.connect(
-        "ws://localhost:8000/ws/events", origin="http://localhost:5173"
-    ) as ws:
-        while True:
-            event = json.loads(await ws.recv())
-            print(event["type"], event["source"], "->", event["target"])
-
-asyncio.run(main())
-```
-
-## Conventions
-
-- **Errors**: HTTP routes return FastAPI's default `{ "detail": "..." }` shape with 4xx/5xx status. WebSocket origin rejections and excess connections are accepted then closed with code `4003`.
-- **Rate limits**: none enforced.
-- **Idempotency**: all endpoints are read-only except `POST /api/backup`, which writes an archive + restore script into the backup folder. No other state-mutating routes exist.
-- **Schema source of truth**: `backend/app/telemetry/models.py` (Pydantic models). Frontend mirrors it in `frontend/src/lib/types.ts`. Bump `schema_version` on breaking changes.
-- **Config**: all settings via env vars prefixed `NANOCLAW_` (see `backend/app/config.py` and `.env.example`).
+All backend settings use the `NANOCLAW_` prefix (see `backend/app/config.py`):
+`NANOCLAW_ENABLED`, `NANOCLAW_ROOT`, `NANOCLAW_MOCK_PROFILE` (`default` | `demo`),
+`NANOCLAW_POLL_INTERVAL_MS` (default 1000), `NANOCLAW_MAX_CLIENTS`,
+`NANOCLAW_EVENT_BUFFER_SIZE`, `NANOCLAW_ALLOWED_ORIGINS`, `NANOCLAW_PRICING_FILE`,
+`NANOCLAW_LOGS_FILE`.

@@ -1,62 +1,64 @@
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 
-const THEME_STORAGE_KEY = 'heroui-theme'
-const PREFERS_DARK_MEDIA = '(prefers-color-scheme: dark)'
+export type Theme = 'light' | 'dark' | 'system'
 
-function subscribeSystemPreference(callback: () => void): () => void {
-  if (typeof window === 'undefined' || !window.matchMedia) return () => {}
-  const media = window.matchMedia(PREFERS_DARK_MEDIA)
-  media.addEventListener('change', callback)
-  return () => media.removeEventListener('change', callback)
+const STORAGE_KEY = 'nanoclaw-theme'
+const MEDIA = '(prefers-color-scheme: dark)'
+
+function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return true
+  return window.matchMedia(MEDIA).matches
 }
 
-function getSystemPreference(): 'dark' | 'light' {
-  return window.matchMedia?.(PREFERS_DARK_MEDIA).matches ? 'dark' : 'light'
+function resolve(theme: Theme): 'light' | 'dark' {
+  return theme === 'system' ? (systemPrefersDark() ? 'dark' : 'light') : theme
 }
 
-function getServerSystemPreference(): undefined {
-  return undefined
+function apply(resolved: 'light' | 'dark') {
+  const root = document.documentElement
+  root.classList.remove('light', 'dark')
+  root.classList.add(resolved)
+  root.style.colorScheme = resolved
 }
 
-function applyThemeToDOM(resolved: string, previous: string | undefined): void {
-  if (previous === resolved) return
-  if (previous) {
-    document.documentElement.classList.remove(previous)
-  }
-  document.documentElement.classList.add(resolved)
-  document.documentElement.setAttribute('data-theme', resolved)
-}
-
-export function useTheme(defaultTheme = 'system') {
-  const [theme, setThemeState] = useState<string>(() => {
-    if (typeof window === 'undefined') return defaultTheme
-    return localStorage.getItem(THEME_STORAGE_KEY) ?? defaultTheme
+export function useTheme() {
+  const [theme, setThemeState] = useState<Theme>(() => {
+    if (typeof window === 'undefined') return 'system'
+    const stored = localStorage.getItem(STORAGE_KEY)
+    return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
   })
-
-  const systemTheme = useSyncExternalStore(
-    subscribeSystemPreference,
-    getSystemPreference,
-    getServerSystemPreference,
-  )
-
-  const resolvedTheme = theme === 'system' ? systemTheme : theme
-  const appliedRef = useRef<string | undefined>(undefined)
+  const [resolved, setResolved] = useState<'light' | 'dark'>(() => resolve(theme))
 
   useLayoutEffect(() => {
-    if (!resolvedTheme) return
-    applyThemeToDOM(resolvedTheme, appliedRef.current)
-    appliedRef.current = resolvedTheme
-  }, [resolvedTheme])
+    const next = resolve(theme)
+    setResolved(next)
+    apply(next)
+  }, [theme])
 
-  const setTheme = useCallback((newTheme: string) => {
-    if (typeof window === 'undefined') return
-    localStorage.setItem(THEME_STORAGE_KEY, newTheme)
-    setThemeState(newTheme)
+  useEffect(() => {
+    if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return
+    const media = window.matchMedia(MEDIA)
+    const onChange = () => {
+      const next = systemPrefersDark() ? 'dark' : 'light'
+      setResolved(next)
+      apply(next)
+    }
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [theme])
+
+  const setTheme = useCallback((next: Theme) => {
+    localStorage.setItem(STORAGE_KEY, next)
+    setThemeState(next)
   }, [])
 
-  return {
-    resolvedTheme,
-    setTheme,
-    theme,
-  }
+  const toggleTheme = useCallback(() => {
+    setThemeState((current) => {
+      const next: Theme = resolve(current) === 'dark' ? 'light' : 'dark'
+      localStorage.setItem(STORAGE_KEY, next)
+      return next
+    })
+  }, [])
+
+  return { theme, resolved, setTheme, toggleTheme }
 }

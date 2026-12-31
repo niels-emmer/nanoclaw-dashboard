@@ -11,129 +11,114 @@
 
 # Project overview
 
-Single-screen **widescreen 1080p wall display** (TV via HDMI, Firefox) for the
-nanoclaw orchestrator delegating work to sub-agents. Its purpose is to show
-**"what's happening right now"** — to give people a feel for what nanoclaw,
-orchestration, and multi-agent frameworks are about. Backend streams mock
-telemetry over WebSocket by default (no nanoclaw install needed); frontend SPA
-renders a **left-to-right hierarchical tree graph** (orchestrator root →
-agents → sub-agents), a live activity feed, a compact agent roster, and a
-status strip. Maintain: tree graph with the orchestrator at root, a **Human
-node** above the human-facing agent (e.g. marvin), per-agent tool history
-(active tool first, ghosted to the right), color-coded pulses, and a
-glanceable 1080p layout.
+Read-only, single-screen **widescreen 1080p wall display** (TV via HDMI,
+Firefox) for **NanoClaw** — "what's happening right now". The backend streams a
+`DashboardSnapshot` + `ActivityEvent` stream over WebSocket (schema `1.0.0`)
+from the real nanoclaw checkout (read-only SQLite + session JSONL) or from a
+clearly-labelled mock source. The frontend renders a KPI header, a conditional
+attention banner, a layered routing flow (channels → primary agents → agent
+links), a filterable live activity feed, an agent drill-down sheet and an
+on-demand read-only Operations dialog (overview, usage, config, logs, backup
+instructions).
 
 ## File layout at a glance
 
 ```
 nanoclaw-dashboard/
-├── backend/
-│   ├── app/
-│   │   ├── main.py               # FastAPI app factory, lifespan, /health + /ws/events
-│   │   ├── config.py              # Pydantic settings (env prefix NANOCLAW_)
-│   │   ├── events.py              # EventHub — broadcast + ring buffer flush to WS clients
-│   │   ├── logging.py             # structlog JSON config
-│   │   ├── cli.py                 # CLI entry point
-│   │   ├── backup/                # Backup/restore: manifest, collect, archive, restore, router
-│   │   └── telemetry/
-│   │       ├── models.py          # Canonical event schema (source of truth)
-│   │       ├── source.py          # TelemetrySource interface + MockTelemetrySource
-│   │       └── nanoclaw.py        # NanoclawTelemetrySource (live data tailer)
-│   ├── tests/
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── tree/              # TreeGraph, TreeNode, TreeEdge (left-to-right tree)
-│   │   │   ├── ActivityFeed.tsx   # Simplified conversation stream
-│   │   │   ├── AgentRoster.tsx    # Compact auto-hiding agent strip
-│   │   │   ├── AgentDetail.tsx    # Click-to-expand drill-down panel
-│   │   │   └── StatusStrip.tsx    # Top status bar (active/error/stuck/pending)
-│   │   ├── hooks/useEventStream.ts  # Thin WS ingest + dispatch into reducer
-│   │   ├── lib/
-│   │   │   ├── eventReducer.ts    # Pure reducer (events, snapshots, edges, humanAgentId)
-│   │   │   ├── treeLayout.ts      # Left-to-right tree layout (pure)
-│   │   │   ├── treePaths.ts       # Edge/pulse path helpers (pure)
-│   │   │   ├── channels.ts        # Human vs internal channel detection
-│   │   │   ├── activityFeed.ts    # Feed filtering + collapse logic (pure)
-│   │   │   ├── icons.ts           # Agent/tool icon keyword map
-│   │   │   ├── types.ts           # Telemetry TS types (mirrors backend models.py)
-│   │   │   ├── config.ts          # Backend URL resolution
-│   │   │   └── utils.ts           # Snapshot/liveness/opacity derivation
-│   │   ├── App.tsx / App.css / index.css  # 4-zone shell + design tokens
-│   ├── Dockerfile
-│   ├── nginx.conf                 # Proxies /ws/ to backend container
-│   └── package.json
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── decision-log.md
-│   ├── screenshot.png
-│   └── threat-models/2026-07-25.md
-├── scripts/install_dashboard.sh
-├── .github/                       # Issue/PR templates, CODEOWNERS
-├── docker-compose.yml
-└── .env.example                   # Environment template (copy to .env)
+├── backend/app/
+│   ├── main.py               # FastAPI app, lifespan loop, read-only GET routes, /ws/events
+│   ├── config.py             # NANOCLAW_* settings (pydantic-settings)
+│   ├── security.py           # strict origin validation
+│   ├── events.py             # EventHub: latest snapshot + activity buffer + fan-out
+│   ├── models.py             # protocol Pydantic models (SCHEMA_VERSION 1.0.0)
+│   ├── pricing.py            # model pricing + context limits -> estimated cost
+│   ├── util.py               # timestamp normalization, summaries, token helpers
+│   ├── logging.py            # structlog JSON -> stderr
+│   ├── backup/               # host-side backup/restore library + cli.py (NO HTTP)
+│   └── telemetry/
+│       ├── base.py           # TelemetrySource interface + UnavailableSource
+│       ├── mock.py           # mock source (default / demo profiles)
+│       └── nanoclaw/
+│           ├── source.py     # live source: watchers, topology, alerts, snapshot
+│           ├── central.py    # read-only v2.db reader + schema probe
+│           ├── usage.py      # incremental JSONL token/context tracker
+│           ├── logs.py       # rotation-safe log tailer
+│           ├── host.py       # /proc metrics + nanoclaw version
+│           └── config_files.py # allow-listed markdown config reader
+├── backend/tests/            # pytest: routes, WS, fixture-based live source, schema guard, backup
+├── frontend/src/
+│   ├── components/ui/        # shadcn/ui primitives (button, card, badge, tabs, sheet, dialog, ...)
+│   ├── components/display/   # DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, AgentSheet
+│   ├── components/ops/       # OpsDialog (Overview, Usage, Configuration, Logs, Backup)
+│   ├── hooks/                # useDashboardStream, useTheme, useFetchJson, useElementSize, useNow
+│   ├── lib/                  # flowLayout, types, format, channels, activityMeta, config, utils
+│   ├── App.tsx / main.tsx / index.css  # shell + Tailwind v4 tokens (light/dark)
+│   └── test/                 # setup + fixtures
+├── docs/                     # ARCHITECTURE, BACKUP, DEMO, decision-log, threat-models, screenshots
+├── scripts/                  # install_dashboard.sh, sync_wiki.sh, repo_id.sh
+├── docker-compose.yml / docker-compose.demo.yml
+├── API.md / README.md / SECURITY.md / THIRD_PARTY.md / CHANGELOG.md
+└── .env.example
 ```
 
 ## Defaults & port mappings
 
-- Backend dev: `uvicorn app.main:app --reload --port 8000` → http://localhost:8000,
-  health at /health
-- Frontend dev: `npm run dev` (Vite) → http://localhost:5173, connects to
-  `ws://localhost:8000/ws/events`
-- Docker: backend on ${BACKEND_PORT:-8000}, frontend on ${FRONTEND_PORT:-4173},
-  nginx proxies /ws/ → backend
-- Mock telemetry is the default (NANOCLAW_ENABLED=false); no nanoclaw host needed.
-- Override WebSocket endpoint: `VITE_BACKEND_WS_URL` env var.
+- Backend dev: `uvicorn app.main:app --reload --port 8000` → http://localhost:8000, health `/health`
+- Frontend dev: `npm run dev` (Vite, port 5173) proxies `/api` and `/ws` to `localhost:8000`
+- Docker: backend `${BACKEND_PORT:-8000}`, frontend `${FRONTEND_PORT:-4173}`; nginx proxies `/ws/` and `/api/`
+- Mock mode is the default (`NANOCLAW_ENABLED=false`); no nanoclaw host needed.
+- Live mode: `NANOCLAW_ENABLED=true` + read-only `NANOCLAW_ROOT`. A live failure yields
+  an explicit `unavailable` snapshot — **never** silently mock data.
+- `VITE_BACKEND_WS_URL` overrides the WebSocket endpoint (same-origin by default).
 
 ## Live nanoclaw host
 
-- The production host runs the stack in Docker with `NANOCLAW_ENABLED=true`
-  (real data). Host name/IP/folder are private — stored in the orchestrator's
-  memory, not in this public repo.
+- The production host runs the stack in Docker with `NANOCLAW_ENABLED=true` and a
+  read-only bind mount (`NANOCLAW_HOST_DATA` → `/nanoclaw:ro`). Host details are
+  private — not in this public repo.
 - Deploy: `git pull origin main && docker compose up --build -d` on the host.
-  Frontend serves on :4173, backend on :8000.
-- Live-debugging loop: **fix → validate (lint/build/test) → push to main →
-  deploy to host** so the user can inspect changes on the live box.
+  Frontend `:4173`, backend `:8000`. No backup volume, no writable mounts.
+- Live-debugging loop: **fix → validate (lint/build/test) → push to main → deploy to host**.
 
 ## Visual + UX requirements
 
-- Left-to-right tree graph with the orchestrator at root and sub-agents nested.
-- **Human node** above the human-facing agent (sticky — set once from a real
-  human channel, never moved by agent-to-agent traffic).
-- Per-agent **tool history**: active tool first (color-coded round icon to the
-  right of the blob), previously-used tools ghosted to the right.
-- Color-coded pulses (question/response/activity) that follow the same path as
-  the static edge; only real human channels (whatsapp/matrix/etc.) route to the
-  Human node — internal `channel:agent` routes to the orchestrator.
-- Purposeful typography (Space Grotesk + IBM Plex Sans, no default system
-  stack), dark background with gradient, defined color story.
-- Meaningful motion only—avoid noisy micro-animations.
+- **Flat**, modern light **and** dark themes via CSS-variable tokens in
+  `src/index.css` (`.dark` class, default `system`, persisted `nanoclaw-theme`).
+  No gradients, glows or decorative shadows. Status colors: success/warning/
+  destructive/info.
+- **shadcn/ui + Tailwind v4** blocks (`components/ui/*`); keep new UI built from
+  these primitives, self-hosted Geist fonts (no CDN), lucide icons.
+- **Display mode**: KPI header, conditional attention banner, ~60% RoutingFlow
+  (layered channels → primaries → agents, unlinked tray), ~40% ActivityFeed.
+  No separate roster strip; agent nodes carry state/tool/context.
+- Legible at TV distance: base 14–16 px, KPI numbers large, labels ≥11 px;
+  verify light/dark at 1920×1080 and 1280×720.
+- Meaningful motion only (activity rings, pulsing edges); respect
+  `prefers-reduced-motion`. All controls keyboard-accessible with focus rings.
 
-# Governance & checklist
+## Governance & checklist
 
 - Governance is normative: threat modeling, dependency pinning, SBOMs, ADRs,
   and documentation are mandatory.
-- Keep all doc files current before merging: `README.md`, `API.md`,
+- Keep docs current before merging: `README.md`, `API.md`,
   `docs/ARCHITECTURE.md`, `SECURITY.md`, `THIRD_PARTY.md`, `CHANGELOG.md`,
-  `docs/decision-log.md`.
+  `docs/decision-log.md`, `AGENTS.md`.
 - Threat model every new network interface or data store; link from
-  `docs/decision-log.md`. Current model: `docs/threat-models/2026-07-25.md`.
+  `docs/decision-log.md`. Current model: `docs/threat-models/2026-12-31.md`.
 - When altering telemetry schema or transport: bump `schema_version`, update
-  `frontend/src/lib/types.ts`, add ADR entry.
+  `backend/app/models.py` **and** `frontend/src/lib/types.ts`, add an ADR.
 - **Prerequisites**: Node 22.23.2, Python 3.11+.
 - **Before pushing**: `cd backend && pytest && cd ../frontend && npm run lint && npm run build && npm test`.
 - **Lockfile discipline**: global `~/.npmrc` has `package-lock=false`. Always use
   `npm install --package-lock` (or `npm ci`) when updating frontend dependencies,
   otherwise `package-lock.json` won't be regenerated and CI will fail on `npm ci`.
 - Keep `THIRD_PARTY.md` in sync with new deps (exact version + license).
-- Prefer `./scripts/install_dashboard.sh` for provisioning; update it when
-  workflows change.
+- Backups are host-only: `python -m app.backup.cli` (see `docs/BACKUP.md`). Do not
+  re-introduce write routes or tokens into the dashboard.
 - Wiki is auto-synced from `docs/` via `./scripts/sync_wiki.sh`; run it
   after changing `docs/ARCHITECTURE.md` or `docs/decision-log.md`.
 - Container workflow: `docker compose up --build` reads `.env` defaults.
   Update Compose + nginx.conf if transport paths change.
 - Nanoclaw host integration: read-only bind mount
-  (`NANOCLAW_HOST_DATA` → `NANOCLAW_CONTAINER_DATA`),
-  `NANOCLAW_ENABLED=true`. Never write to the mounted folder.
+  (`NANOCLAW_HOST_DATA` → `NANOCLAW_CONTAINER_DATA`), `NANOCLAW_ENABLED=true`.
+  Never write to the mounted folder.

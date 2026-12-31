@@ -6,14 +6,11 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.backup.archive import create_backup, extract_backup, list_backups, resolve_backup
 from app.backup.collect import collect_backup, index_manifest_files
 from app.backup.manifest import read_manifest, validate_categories
 from app.backup.restore import compute_plan, generate_restore_script
-from app.config import settings
-from app.main import app
 
 
 def build_nanoclaw_root(root: Path) -> None:
@@ -334,87 +331,42 @@ def test_generate_restore_script():
 # API endpoints
 # ---------------------------------------------------------------------------
 
-def test_backup_status_503_in_mock_mode():
-    client = TestClient(app)
-    resp = client.get("/api/backup/status")
-    assert resp.status_code == 200
-    assert resp.json()["enabled"] is False
-    resp = client.post("/api/backup", json={"categories": ["full"]})
-    assert resp.status_code == 503
+
+def test_cli_create_list_and_restore_script(nanoclaw_root: Path, backup_dir: Path, capsys):
+    from app.backup.cli import main as cli_main
+
+    rc = cli_main([
+        "create",
+        "--root", str(nanoclaw_root),
+        "--backup-dir", str(backup_dir),
+        "--categories", "agents",
+    ])
+    assert rc == 0
+    out = capsys.readouterr().out
+    created = json.loads(out)
+    backup_id = created["backup_id"]
+    script = backup_dir / f"{backup_id}.sh"
+    assert script.is_file()
+
+    rc = cli_main(["list", "--backup-dir", str(backup_dir)])
+    assert rc == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert any(b["backup_id"] == backup_id for b in listed["backups"])
+
+    rc = cli_main(["plan", "--root", str(nanoclaw_root), "--backup-dir", str(backup_dir), backup_id])
+    assert rc == 0
+    assert "create" in capsys.readouterr().out.lower()
+
+    rc = cli_main(["restore-script", "--backup-dir", str(backup_dir), backup_id])
+    assert rc == 0
+    assert "helper.cjs" in capsys.readouterr().out
 
 
-def test_backup_endpoints_with_real_source(nanoclaw_root: Path, backup_dir: Path, monkeypatch):
-    monkeypatch.setattr(settings, "enabled", True)
-    monkeypatch.setattr(settings, "root", str(nanoclaw_root))
-    monkeypatch.setattr(settings, "backup_dir", str(backup_dir))
-    client = TestClient(app)
+def test_cli_rejects_unknown_category(nanoclaw_root: Path, backup_dir: Path, capsys):
+    from app.backup.cli import main as cli_main
 
-    # Create
-    resp = client.post("/api/backup", json={"categories": ["agents", "env"], "passphrase": "pw"})
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    backup_id = body["backup_id"]
-    assert body["encrypted"] is True
-
-    # List
-    resp = client.get("/api/backup")
-    assert resp.status_code == 200
-    assert any(b["backup_id"] == backup_id for b in resp.json()["backups"])
-
-    # Plan
-    resp = client.post("/api/backup/plan", json={"backup_id": backup_id})
-    assert resp.status_code == 200
-    assert resp.json()["summary"]["total"] > 0
-
-    # Restore script
-    resp = client.post("/api/backup/restore-script", json={"backup_id": backup_id})
-    assert resp.status_code == 200
-    assert "helper.cjs" in resp.json()["script"]
-
-    # Download
-    resp = client.get(f"/api/backup/download/{backup_id}")
-    assert resp.status_code == 200
-    assert resp.headers["content-type"] == "application/gzip"
-
-    # Origin rejection
-    resp = client.post(
-        "/api/backup",
-        json={"categories": ["agents"]},
-        headers={"origin": "http://evil.com"},
-    )
-    assert resp.status_code == 403
-
-    # Unknown backup
-    resp = client.post("/api/backup/plan", json={"backup_id": "backup-nope"})
-    assert resp.status_code == 404
-
-
-def test_backup_token_required_when_configured(nanoclaw_root: Path, backup_dir: Path, monkeypatch):
-    monkeypatch.setattr(settings, "enabled", True)
-    monkeypatch.setattr(settings, "root", str(nanoclaw_root))
-    monkeypatch.setattr(settings, "backup_dir", str(backup_dir))
-    monkeypatch.setattr(settings, "backup_token", "s3cret")
-    client = TestClient(app)
-
-    # Without the token → 401.
-    resp = client.get("/api/backup/status")
-    assert resp.status_code == 401
-    resp = client.post("/api/backup", json={"categories": ["agents"]})
-    assert resp.status_code == 401
-
-    # With the wrong token → 401.
-    resp = client.get("/api/backup/status", headers={"X-Backup-Token": "wrong"})
-    assert resp.status_code == 401
-
-    # With the right token → 200.
-    resp = client.get("/api/backup/status", headers={"X-Backup-Token": "s3cret"})
-    assert resp.status_code == 200
-    assert resp.json()["enabled"] is True
-
-    # Non-dict body → 422 (Pydantic), not 500.
-    resp = client.post(
-        "/api/backup",
-        content="[]",
-        headers={"Content-Type": "application/json", "X-Backup-Token": "s3cret"},
-    )
-    assert resp.status_code == 422
+    rc = cli_main([
+        "create", "--root", str(nanoclaw_root), "--backup-dir", str(backup_dir), "--categories", "nope"
+    ])
+    assert rc == 2
+    assert "unknown category" in capsys.readouterr().err

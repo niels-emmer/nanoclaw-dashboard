@@ -1,0 +1,222 @@
+import { useMemo } from 'react'
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { useElementSize } from '@/hooks/useElementSize'
+import { channelIcon } from '@/lib/channels'
+import { cn } from '@/lib/utils'
+import { computeFlowLayout, edgePath, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
+import { formatDuration, formatPercent, formatShortModel } from '@/lib/format'
+import type { ActivityEvent, AgentSnapshot, DashboardSnapshot } from '@/lib/types'
+
+interface Props {
+  snapshot: DashboardSnapshot
+  activities: ActivityEvent[]
+  selectedAgentId: string | null
+  onAgentSelect: (agentId: string) => void
+}
+
+function stateDotClass(agent: AgentSnapshot): string {
+  if (agent.state === 'error') return 'bg-destructive'
+  if (agent.state === 'running' && agent.liveness === 'stale') return 'bg-warning'
+  if (agent.state === 'running') return 'bg-success'
+  if (agent.state === 'spinning_up') return 'bg-warning'
+  return 'bg-muted-foreground/40'
+}
+
+function legendDot(color: string, label: string) {
+  return (
+    <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
+      <span className={cn('size-2 rounded-full', color)} />
+      {label}
+    </span>
+  )
+}
+
+export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSelect }: Props) {
+  const layout = useMemo(() => computeFlowLayout(snapshot), [snapshot])
+  const { ref, width, height } = useElementSize<HTMLDivElement>()
+  const agentMap = useMemo(() => new Map(snapshot.agents.map((a) => [a.id, a])), [snapshot.agents])
+  const channelMap = useMemo(() => new Map(snapshot.topology.channels.map((c) => [c.id, c])), [snapshot.topology.channels])
+  const nodeMap = useMemo(() => new Map(layout.nodes.map((n) => [n.id, n])), [layout.nodes])
+
+  const snapshotTime = Date.parse(snapshot.generated_at) || Date.now()
+  const recentAgentIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const event of activities) {
+      if (!event.agent_id) continue
+      const ts = Date.parse(event.timestamp)
+      if (!Number.isNaN(ts) && snapshotTime - ts <= 4000) ids.add(event.agent_id)
+    }
+    return ids
+  }, [activities, snapshotTime])
+
+  const scale = width > 0 && height > 0 ? Math.max(0.35, Math.min(width / layout.width, height / layout.height, 1.12)) : 1
+  const scaledW = layout.width * scale
+  const scaledH = layout.height * scale
+  const offsetX = Math.max(0, (width - scaledW) / 2)
+  const offsetY = Math.max(0, (height - scaledH) / 2)
+
+  const renderNode = (node: FlowNode) => {
+    if (node.kind === 'channel') {
+      const channel = channelMap.get(node.channelId ?? '')
+      if (!channel) return null
+      const Icon = channelIcon(channel.id)
+      return (
+        <div
+          key={node.id}
+          className="bg-card absolute flex items-center gap-2 rounded-lg border px-2.5 shadow-xs"
+          style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
+          title={`${channel.label} · ${channel.count} chat${channel.count === 1 ? '' : 's'}`}
+        >
+          <Icon className="text-muted-foreground size-4 shrink-0" />
+          <span className="truncate text-sm font-medium">{channel.label}</span>
+          <Badge variant="muted" className="ml-auto shrink-0 px-1.5 py-0 text-[11px]">
+            {channel.count}
+          </Badge>
+          {channel.active_agents > 0 && <span className="bg-success size-2 shrink-0 rounded-full" aria-label="active" />}
+        </div>
+      )
+    }
+    const agent = agentMap.get(node.agentId ?? '')
+    if (!agent) return null
+    const isSelected = selectedAgentId === agent.id
+    const isRecent = recentAgentIds.has(agent.id)
+    const stale = agent.state === 'running' && agent.liveness === 'stale'
+    const pct = agent.context_percent
+    const barColor = pct == null ? 'bg-info' : pct >= 95 ? 'bg-destructive' : pct >= 85 ? 'bg-warning' : 'bg-info'
+    return (
+      <button
+        key={node.id}
+        type="button"
+        onClick={() => onAgentSelect(agent.id)}
+        aria-label={`${agent.label}: ${agent.state}, context ${formatPercent(agent.context_percent)}`}
+        className={cn(
+          'bg-card focus-visible:ring-ring absolute flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
+          agent.state === 'error' && 'border-destructive/60',
+          stale && 'border-warning/60',
+          isSelected && 'ring-foreground/40 ring-2',
+        )}
+        style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
+      >
+        {isRecent && (
+          <span aria-hidden className="border-info pointer-events-none absolute -inset-0.5 rounded-lg border-2 opacity-80 motion-safe:animate-pulse" />
+        )}
+        <span className="flex items-center gap-1.5">
+          <span className={cn('size-2 shrink-0 rounded-full', stateDotClass(agent))} />
+          <span className="truncate text-sm font-semibold">{agent.label}</span>
+          {agent.primary && (
+            <Badge variant="outline" className="ml-auto h-4 shrink-0 px-1 text-[10px]">
+              primary
+            </Badge>
+          )}
+        </span>
+        <span className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate">
+            {agent.current_tool ? (
+              <span className="font-mono text-xs">
+                {agent.current_tool}
+                {agent.tool_elapsed_ms != null && (
+                  <span className="text-muted-foreground"> {formatDuration(agent.tool_elapsed_ms)}</span>
+                )}
+              </span>
+            ) : (
+              <span className="text-muted-foreground truncate text-xs">{formatShortModel(agent.model)}</span>
+            )}
+          </span>
+          <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+            {pct == null ? '—' : `${pct.toFixed(0)}%`}
+          </span>
+        </span>
+        <span className="bg-muted block h-1 w-full overflow-hidden rounded-full">
+          <span className={cn('block h-full rounded-full transition-all', barColor)} style={{ width: `${pct ?? 0}%` }} />
+        </span>
+      </button>
+    )
+  }
+
+  const renderEdge = (edge: FlowEdge) => {
+    const d = edgePath(edge, nodeMap)
+    if (!d) return null
+    const targetAgent = edge.target.startsWith('agent:') ? edge.target.slice(6) : ''
+    const hot = recentAgentIds.has(targetAgent)
+    return (
+      <path
+        key={edge.id}
+        d={d}
+        fill="none"
+        markerEnd="url(#flow-arrow)"
+        strokeWidth={hot ? 2 : 1.25}
+        strokeDasharray={edge.dashed ? '5 5' : undefined}
+        stroke={hot ? 'var(--info)' : 'var(--border)'}
+        className={hot ? 'flow-edge-pulse' : undefined}
+      />
+    )
+  }
+
+  const hasAgents = snapshot.agents.length > 0
+
+  return (
+    <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0">
+      <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b px-4 py-3">
+        <div className="min-w-0">
+          <CardTitle className="text-sm font-semibold">Routing</CardTitle>
+          <CardDescription className="truncate text-xs">
+            Channels → agents → agent-to-agent links
+          </CardDescription>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {legendDot('bg-success', 'Running')}
+          {legendDot('bg-muted-foreground/40', 'Idle')}
+          {legendDot('bg-destructive', 'Error')}
+          {legendDot('bg-warning', 'Stale')}
+        </div>
+      </CardHeader>
+      <div ref={ref} className="bg-muted/20 relative min-h-0 flex-1 overflow-hidden">
+        {hasAgents ? (
+          <div
+            className="absolute top-0 left-0"
+            style={{
+              width: layout.width,
+              height: layout.height,
+              transform: `translate(${offsetX}px, ${offsetY}px) scale(${scale})`,
+              transformOrigin: 'top left',
+            }}
+          >
+            <svg width={layout.width} height={layout.height} className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden>
+              <defs>
+                <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border)" />
+                </marker>
+              </defs>
+              {layout.edges.map(renderEdge)}
+            </svg>
+            {layout.nodes.map(renderNode)}
+          </div>
+        ) : (
+          <div className="grid h-full place-items-center p-6 text-center">
+            <div>
+              <p className="text-sm font-medium">No agents reported</p>
+              <p className="text-muted-foreground mt-1 text-xs">{snapshot.source.detail || 'Waiting for telemetry'}</p>
+            </div>
+          </div>
+        )}
+      </div>
+      {layout.unlinked.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t px-4 py-2">
+          <span className="text-muted-foreground mr-1 text-xs">Unlinked</span>
+          {layout.unlinked.map((agent) => (
+            <button
+              key={agent.id}
+              type="button"
+              onClick={() => onAgentSelect(agent.id)}
+              className="hover:bg-muted focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs focus-visible:ring-2 focus-visible:outline-none"
+            >
+              <span className={cn('size-1.5 rounded-full', stateDotClass(agent))} />
+              {agent.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}

@@ -8,16 +8,15 @@ external proxy Docker network; nothing is exposed on the host.
 
 ## What the demo shows
 
-- **Multi-tier agent tree**: `orchestrator` root → `concierge` (human-facing,
-  whatsapp channel), `route-planner` → [`route-optimizer`, `route-validator`],
-  `coder` → [`reviewer`, `tester`], plus `architect`/`researcher`/`editor`/
-  `terminal`/`plotter`.
-- **Human node**: an engineer messages the concierge via whatsapp; the
-  concierge routes the request to the orchestrator, which decomposes it across
-  the specialist tiers. Human-channel events keep the Human node anchored
-  above the concierge.
-- **Live activity**: tool runs, agent-to-agent handoffs, delivery updates,
-  approvals, and the occasional error — all synthetic, all generic.
+- **Routing flow**: human channels (WhatsApp, Matrix, Mobile, CLI) → primary
+  agent `marvin` → connected specialist agents (`researcher`, `coder`,
+  `reviewer`, `planner`, `ops`, `writer`), with a stale/unlinked example tray.
+- **KPI header + attention banner**: active agents, context peak, tokens and
+  estimated cost today, host metrics, plus a demo approval alert.
+- **Live activity feed**: messages, replies, tool calls and errors — synthetic,
+  generic and clearly labelled “Mock data”.
+- **Operations view**: Overview, Usage, Configuration, Logs and Backup tabs,
+  all working against mock endpoints.
 
 ## Prerequisites
 
@@ -46,10 +45,9 @@ external proxy Docker network; nothing is exposed on the host.
 
    The demo override sets `NANOCLAW_MOCK_PROFILE=demo` and forces
    `NANOCLAW_ENABLED=false` itself, so the default `.env` works as-is — even
-   one copied from a production host. Keep `VITE_BACKEND_WS_URL` and
-   `VITE_BACKUP_TOKEN` blank (the override forces them empty at build time, so
-   no production backup token can leak into the public demo bundle). Add the
-   host-specific values here, including the reverse-proxy network name:
+   one copied from a production host. Keep `VITE_BACKEND_WS_URL` blank (the
+   override forces it empty at build time). Add the host-specific values here,
+   including the reverse-proxy network name:
 
    ```sh
    NANOCLAW_PROXY_NETWORK=<your-proxy-network-name>

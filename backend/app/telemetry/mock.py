@@ -1,0 +1,411 @@
+"""Deterministic mock telemetry source for local development, demos and QA."""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import time
+from collections import deque
+from datetime import datetime, timezone
+from typing import AsyncIterator, Dict, List, Optional
+from uuid import uuid4
+
+from ..config import Settings
+from ..models import SCHEMA_VERSION, ActivityEvent, activity_frame, snapshot_frame
+from ..pricing import Pricing
+from ..util import empty_tokens, utc_now_iso
+from .base import TelemetrySource
+from .nanoclaw.config_files import MOCK_CONFIG_FILES, MOCK_CONFIG_GROUPS
+
+TOOLS = ["Read", "Bash", "Grep", "Edit", "WebSearch", "Write"]
+CHANNEL_LABELS = {"whatsapp": "WhatsApp", "matrix": "Matrix", "mobile": "Mobile", "cli": "CLI", "tasker": "Tasker"}
+
+PROFILES: Dict[str, Dict] = {
+    "default": {
+        "primary": "assistant",
+        "agents": ["assistant", "researcher", "coder", "editor", "terminal", "plotter"],
+        "edges": [
+            ("assistant", "researcher"),
+            ("assistant", "coder"),
+            ("assistant", "editor"),
+            ("assistant", "terminal"),
+            ("assistant", "plotter"),
+            ("coder", "terminal"),
+        ],
+        "channels": [("cli", 1), ("whatsapp", 2)],
+    },
+    "demo": {
+        "primary": "marvin",
+        "agents": ["marvin", "researcher", "coder", "reviewer", "planner", "ops", "writer"],
+        "edges": [
+            ("marvin", "researcher"),
+            ("marvin", "coder"),
+            ("marvin", "planner"),
+            ("marvin", "writer"),
+            ("marvin", "ops"),
+            ("coder", "reviewer"),
+            ("planner", "ops"),
+        ],
+        "channels": [("whatsapp", 3), ("matrix", 1), ("mobile", 1), ("cli", 1)],
+    },
+}
+
+MESSAGES = [
+    ("Researcher", "marvin", "Summarize the latest NanoClaw release notes."),
+    ("marvin", "Researcher", "Drafting a short summary of the release highlights."),
+    ("marvin", "Coder", "Add a regression test for the reconnect path."),
+    ("Coder", "Reviewer", "Test added — can you review the diff?"),
+    ("Reviewer", "Coder", "Looks good; one nit on the timeout constant."),
+    ("Marvin", "Planner", "Break the migration into safe checkpoints."),
+    ("Planner", "Ops", "Checkpoint plan ready for the deploy window."),
+    ("Writer", "marvin", "Release note draft is ready for review."),
+    ("Ops", "Planner", "Health checks pass after the canary."),
+    ("Coder", "marvin", "Patch is green and ready to land."),
+]
+
+
+class MockSource(TelemetrySource):
+    mode = "mock"
+
+    def __init__(self, settings: Settings) -> None:
+        self.profile_name = settings.mock_profile
+        self.profile = PROFILES.get(self.profile_name, PROFILES["default"])
+        self.poll_interval_s = max(0.2, settings.poll_interval_ms / 1000.0)
+        self.pricing = Pricing()
+        self._rng = random.Random(7)
+        self._started = time.time()
+        self._tick = 0
+        self._feed: deque[ActivityEvent] = deque(maxlen=60)
+        self._logs: deque[dict] = deque(maxlen=200)
+        self._messages: Dict[str, List[dict]] = {a: [] for a in self.profile["agents"]}
+        primary = self.profile["primary"]
+        self._agents: Dict[str, dict] = {}
+        for index, agent_id in enumerate(self.profile["agents"]):
+            base_tokens = {
+                "input": 4200 + index * 1300,
+                "output": 900 + index * 280,
+                "cache_read": 8000 + index * 2000,
+                "cache_write": 0,
+                "total": 0,
+            }
+            base_tokens["total"] = sum(
+                base_tokens[k] for k in ("input", "output", "cache_read", "cache_write")
+            )
+            self._agents[agent_id] = {
+                "tokens": base_tokens,
+                "cost": round(self.pricing.cost("claude-sonnet-4-5", base_tokens) or 0.0, 4),
+                "context_tokens": 12000 + index * 3500,
+                "context_limit": 200_000,
+                "model": "claude-sonnet-4-5",
+                "state": "running" if agent_id in (primary, "coder") else "idle",
+                "current_tool": "Read" if agent_id in (primary, "coder") else None,
+                "tool_started": time.time() - 3000 if agent_id in (primary, "coder") else None,
+                "activity_count": self._rng.randint(2, 18),
+                "last_active": utc_now_iso(),
+            }
+        self._approvals: List[dict] = []
+        if self.profile_name == "demo":
+            self._approvals.append(
+                {
+                    "id": "approval-demo",
+                    "action": "add_mcp_server",
+                    "title": "Add calendar MCP server",
+                    "agent_id": "marvin",
+                }
+            )
+        self._seed_logs()
+        self._seed_messages()
+        self._seed_feed()
+
+    # ------------------------------------------------------------------- seeding
+
+    def _seed_logs(self) -> None:
+        now = datetime.now().strftime("%H:%M:%S")
+        lines = [
+            (now, "INFO", "NanoClaw host started (mock demo source)"),
+            (now, "INFO", "Connected to WhatsApp"),
+            (now, "INFO", "Container spawned for marvin"),
+            (now, "WARN", "Slow response from provider, retrying once"),
+        ]
+        for ts, level, text in lines:
+            self._logs.append({"timestamp": ts, "level": level, "text": f"[{ts}.000] {level} {text}"})
+
+    def _seed_messages(self) -> None:
+        now = datetime.now(timezone.utc)
+        for index, (source, target, text) in enumerate(MESSAGES[:8]):
+            ts = now.timestamp() - (8 - index) * 45
+            stamp = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+            agent = target.lower() if target.lower() in self._messages else source.lower()
+            if agent in self._messages:
+                self._messages[agent].append(
+                    {
+                        "id": f"mock-msg-{index}",
+                        "timestamp": stamp,
+                        "direction": "in" if target.lower() == agent else "out",
+                        "source": source,
+                        "target": target,
+                        "content": text,
+                    }
+                )
+
+    def _seed_feed(self) -> None:
+        now = datetime.now(timezone.utc).timestamp()
+        for index, (source, target, text) in enumerate(reversed(MESSAGES[:8])):
+            ts = datetime.fromtimestamp(now - index * 35, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+            kind = "message" if target.lower() != "marvin" or source.lower() in ("whatsapp",) else "response"
+            event = ActivityEvent(
+                id=f"seed-{index}",
+                timestamp=ts,
+                kind=kind,
+                source=source,
+                target=target,
+                summary=text,
+                direction="out" if source.lower() != "whatsapp" else "in",
+                agent_id=target.lower() if target.lower() in self._agents else None,
+            )
+            self._feed.appendleft(event)
+
+    # --------------------------------------------------------------------- ticks
+
+    def _label(self, agent_id: str) -> str:
+        return agent_id.capitalize()
+
+    def _advance(self) -> List[ActivityEvent]:
+        self._tick += 1
+        events: List[ActivityEvent] = []
+        now = time.time()
+        agents = self.profile["agents"]
+        active_id = agents[self._tick % len(agents)]
+        state = self._agents[active_id]
+        tool = TOOLS[self._tick % len(TOOLS)]
+        state["state"] = "running"
+        state["current_tool"] = tool
+        state["tool_started"] = now
+        state["last_active"] = utc_now_iso()
+        state["activity_count"] += 1
+        in_tokens = self._rng.randint(40, 240)
+        out_tokens = self._rng.randint(20, 60)
+        read_tokens = self._rng.randint(100, 600)
+        delta = {
+            "input": in_tokens,
+            "output": out_tokens,
+            "cache_read": read_tokens,
+            "cache_write": 0,
+        }
+        for key, value in delta.items():
+            state["tokens"][key] += value
+        state["tokens"]["total"] = sum(state["tokens"][k] for k in ("input", "output", "cache_read", "cache_write"))
+        cost = self.pricing.cost(state["model"], delta)
+        state["cost"] += cost or 0.0
+        state["context_tokens"] = min(state["context_limit"], state["context_tokens"] + in_tokens + read_tokens)
+        if state["context_tokens"] > state["context_limit"] * 0.8:
+            # Simulate a fresh session/compaction so the long-running demo stays realistic.
+            state["context_tokens"] = 22_000 + self._rng.randint(0, 30_000)
+
+        tool_event = ActivityEvent(
+            id=str(uuid4()),
+            timestamp=utc_now_iso(),
+            kind="tool",
+            source=self._label(active_id),
+            target="tool",
+            summary=f"Running {tool}",
+            status="running",
+            agent_id=active_id,
+            tool=tool,
+        )
+        events.append(tool_event)
+        if self._tick % 2 == 0:
+            source, target, text = MESSAGES[self._tick % len(MESSAGES)]
+            kind = "response" if target.lower() == "marvin" and source.lower() != "whatsapp" else "message"
+            event = ActivityEvent(
+                id=str(uuid4()),
+                timestamp=utc_now_iso(),
+                kind=kind,
+                source=source,
+                target=target,
+                summary=text,
+                direction="out" if kind == "response" else "in",
+                agent_id=active_id,
+            )
+            events.append(event)
+            self._messages.setdefault(active_id, []).append(
+                {
+                    "id": event.id,
+                    "timestamp": event.timestamp,
+                    "direction": "in",
+                    "source": source,
+                    "target": target,
+                    "content": text,
+                }
+            )
+        # Keep other agents decaying back to idle
+        if self._tick % 3 == 0:
+            for aid in agents:
+                if aid != active_id and self._agents[aid]["state"] == "running" and self._rng.random() < 0.4:
+                    self._agents[aid]["state"] = "idle"
+                    self._agents[aid]["current_tool"] = None
+        if self._tick % 12 == 0:
+            line = {"timestamp": time.strftime("%H:%M:%S"), "level": "INFO", "text": f"[{time.strftime('%H:%M:%S')}.000] INFO heartbeat ok"}
+            self._logs.append(line)
+        return events
+
+    def _cost_per_agent(self, usage_tokens: dict, model: str) -> float:
+        return self.pricing.cost(model, usage_tokens) or 0.0
+
+    def snapshot(self) -> dict:
+        now = time.time()
+        primary = self.profile["primary"]
+        agents = []
+        totals = empty_tokens()
+        total_cost = 0.0
+        peak = None
+        for agent_id, state in self._agents.items():
+            pct = round(min(100.0, 100.0 * state["context_tokens"] / state["context_limit"]), 1)
+            peak = pct if peak is None else max(peak, pct)
+            tokens = dict(state["tokens"])
+            for key in ("input", "output", "cache_read", "cache_write"):
+                totals[key] += tokens[key]
+            total_cost += state["cost"]
+            elapsed = None
+            if state.get("current_tool") and state.get("tool_started"):
+                elapsed = int((now - state["tool_started"]) * 1000)
+            agents.append(
+                {
+                    "id": agent_id,
+                    "label": self._label(agent_id),
+                    "folder": agent_id,
+                    "provider": "mock",
+                    "model": state["model"],
+                    "state": state["state"],
+                    "liveness": "alive" if agent_id == primary else "unknown",
+                    "container_status": "running" if state["state"] == "running" else "stopped",
+                    "heartbeat_age_ms": 4000 if agent_id == primary else None,
+                    "current_tool": state["current_tool"] if state["state"] == "running" else None,
+                    "tool_elapsed_ms": elapsed,
+                    "context_tokens": state["context_tokens"],
+                    "context_limit": state["context_limit"],
+                    "context_percent": pct,
+                    "tokens_today": tokens,
+                    "cost_today_usd": round(state["cost"], 4),
+                    "activity_count": state["activity_count"],
+                    "last_active": state["last_active"],
+                    "session_id": f"mock-session-{agent_id}",
+                    "skills": ["agent-infra", "memory"],
+                    "primary": agent_id == primary,
+                }
+            )
+        totals["total"] = sum(totals[k] for k in ("input", "output", "cache_read", "cache_write"))
+        channels = []
+        for ctype, count in self.profile["channels"]:
+            channels.append(
+                {
+                    "id": ctype,
+                    "label": CHANNEL_LABELS.get(ctype, ctype.title()),
+                    "count": count,
+                    "agent_ids": [primary],
+                    "active_agents": 1 if self._agents[primary]["state"] == "running" else 0,
+                }
+            )
+        edges = [{"source": s, "target": t} for s, t in self.profile["edges"]]
+        alerts = []
+        for approval in self._approvals:
+            alerts.append(
+                {
+                    "id": f"approval-{approval['id']}",
+                    "kind": "approval",
+                    "severity": "warning",
+                    "title": approval["title"],
+                    "detail": approval["action"],
+                    "agent_id": approval["agent_id"],
+                }
+            )
+        for agent in agents:
+            if agent["context_percent"] and agent["context_percent"] >= 85:
+                alerts.append(
+                    {
+                        "id": f"context-{agent['id']}",
+                        "kind": "context",
+                        "severity": "warning",
+                        "title": f"{agent['label']} context at {agent['context_percent']:.0f}%",
+                        "detail": "Context window is filling up",
+                        "agent_id": agent["id"],
+                    }
+                )
+        running = sum(1 for a in agents if a["state"] == "running")
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "generated_at": utc_now_iso(),
+            "source": {
+                "mode": "mock",
+                "ok": True,
+                "detail": f"mock profile: {self.profile_name} (not live data)",
+            },
+            "instance": {
+                "name": "NanoClaw (demo)",
+                "version": "mock-1.0.0",
+                "hostname": "demo-host",
+                "platform": "mock",
+            },
+            "agents": agents,
+            "topology": {"channels": channels, "edges": edges},
+            "usage": {
+                "tokens_today": totals,
+                "cost_today_usd": round(total_cost, 4),
+                "cost_complete": True,
+                "peak_context_percent": peak,
+                "unknown_models": [],
+                "pricing_note": self.pricing.note(),
+                "by_model": [
+                    {
+                        "model": "claude-sonnet-4-5",
+                        "tokens": totals,
+                        "cost_usd": round(total_cost, 4),
+                    }
+                ],
+            },
+            "system": {
+                "hostname": "demo-host",
+                "nanoclaw_version": "mock-1.0.0",
+                "cpu_percent": round(18 + 10 * abs((self._tick % 10) - 5) / 5, 1),
+                "memory_used_mb": 3200 + (self._tick % 7) * 40,
+                "memory_total_mb": 16384,
+                "disk_used_gb": 112.4,
+                "disk_total_gb": 512.0,
+                "active_sessions": running,
+                "total_sessions": len(agents),
+                "uptime_seconds": round(now - self._started),
+            },
+            "alerts": alerts,
+        }
+
+    async def stream(self) -> AsyncIterator[dict]:
+        for event in list(self._feed):
+            yield activity_frame(event)
+        while True:
+            events = self._advance()
+            for event in events:
+                self._feed.appendleft(event)
+                yield activity_frame(event)
+            yield snapshot_frame(self.snapshot())
+            await asyncio.sleep(self.poll_interval_s)
+
+    def logs(self, limit: int = 200, level: Optional[str] = None) -> List[dict]:
+        items = list(self._logs)
+        if level:
+            wanted = {part.strip().upper() for part in level.split(",") if part.strip()}
+            items = [entry for entry in items if entry["level"].upper() in wanted]
+        return items[-limit:]
+
+    def agent_messages(self, agent_id: str, limit: int = 50) -> Optional[List[dict]]:
+        if agent_id not in self._agents:
+            return None
+        return list(self._messages.get(agent_id, []))[-limit:]
+
+    def config_groups(self) -> List[dict]:
+        return MOCK_CONFIG_GROUPS
+
+    def config_file(self, path: str) -> Optional[dict]:
+        content = MOCK_CONFIG_FILES.get(path)
+        if content is None:
+            return None
+        return {"path": path, "name": path.rsplit("/", 1)[-1], "content": content}

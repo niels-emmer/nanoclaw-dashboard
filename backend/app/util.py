@@ -1,0 +1,57 @@
+"""Small, pure data-shaping helpers shared by live and mock sources."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def normalize_timestamp(value: Optional[str]) -> Optional[str]:
+    """Normalize SQLite timestamp strings (nanoclaw mixes naive local and UTC) to UTC ISO."""
+    if not value:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()  # naive values are host-local time
+    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def summarize(text: Optional[str], limit: int = 200) -> str:
+    """Collapse whitespace so a feed row is always one readable line."""
+    if not text:
+        return ""
+    collapsed = " ".join(str(text).split())
+    return collapsed if len(collapsed) <= limit else collapsed[: limit - 1] + "…"
+
+
+def empty_tokens() -> Dict[str, int]:
+    return {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "total": 0}
+
+
+def add_tokens(target: Dict[str, int], delta: Dict[str, int]) -> None:
+    for key in ("input", "output", "cache_read", "cache_write"):
+        target[key] = target.get(key, 0) + int(delta.get(key, 0))
+    target["total"] = (
+        target["input"] + target["output"] + target["cache_read"] + target["cache_write"]
+    )
+
+
+def tokens_total(tokens: Dict[str, int]) -> int:
+    return sum(int(tokens.get(k, 0)) for k in ("input", "output", "cache_read", "cache_write"))
+
+
+def safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default

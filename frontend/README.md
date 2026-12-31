@@ -1,43 +1,43 @@
 # Nanoclaw Dashboard – Frontend
 
-This package houses the Vite + React + TypeScript SPA that renders the live nanoclaw orchestration dashboard (left-to-right tree graph, live activity feed, compact agent roster, status strip). See the root `README.md` for the end-to-end stack view.
+Vite + React + TypeScript SPA for the read-only NanoClaw wallboard. It renders
+the KPI header, attention banner, layered routing flow, filterable live activity
+feed, agent drill-down sheet and the Operations dialog (overview, usage, config
+browser, logs, backup CLI instructions).
+
+Built with Tailwind CSS v4, shadcn/ui primitives (`src/components/ui`), Radix
+primitives, self-hosted Geist fonts and lucide icons. Light/dark tokens live in
+`src/index.css`.
 
 ## Commands
 
 ```bash
-# Install deps (Node 22.23.2 – vendored under .tools/node)
-PATH="$REPO/.tools/node/bin:$PATH" npm install
+# Install dependencies (Node 22.23.2; the repo install script vendors it under .tools/node)
+npm ci
 
-# Dev server (connects to backend ws://localhost:8000/ws/events by default)
+# Dev server: proxies /api and /ws to http://localhost:8000
 npm run dev
 
-# Production build + lint
-npm run build
+# Checks
 npm run lint
+npm run build
+npm test
 ```
 
-Set `VITE_BACKEND_WS_URL` when the backend lives somewhere other than `localhost:8000`.
+Set `VITE_BACKEND_WS_URL` only when the WebSocket lives on another origin; by
+default the SPA connects to same-origin `/ws/events` (Vite dev proxy in dev,
+nginx in Docker).
 
-## Configuration Environment Variables
+## Layout
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `VITE_BACKEND_WS_URL` | Inferred (`ws://localhost:8000/ws/events`) | WebSocket server endpoint |
-| `VITE_EVENT_HISTORY` | `200` | Max telemetry events retained in client memory |
-| `VITE_AGENT_SOLID_MINUTES` | `15` | Minutes an active agent stays 100% solid before fading |
-| `VITE_AGENT_FADE_MINUTES` | `90` | Linear fade-out duration before an agent is auto-removed from the tree graph |
-| `VITE_ORCHESTRATOR_ID` | `orchestrator` | Root orchestrator node identifier |
-| `VITE_BACKUP_TOKEN` | unset | Optional shared secret for the backup surface (mirrors `NANOCLAW_BACKUP_TOKEN`; sent as `X-Backup-Token`) |
+- `src/components/display/` — `DisplayHeader`, `AttentionBanner`, `RoutingFlow`,
+  `ActivityFeed`, `AgentSheet`
+- `src/components/ops/OpsDialog.tsx` — Overview, Usage, Configuration, Logs, Backup tabs
+- `src/components/ui/` — shadcn/ui primitives (button, badge, card, tabs, sheet, dialog, …)
+- `src/lib/` — `types.ts` (mirrors `backend/app/models.py`, schema `1.0.0`),
+  `flowLayout.ts` (pure layered routing layout), formatting, icons, config
+- `src/hooks/` — `useDashboardStream` (WS + `/api/state` seed), `useTheme`,
+  `useFetchJson`, `useElementSize`, `useNow`
+- `src/test/` — Vitest setup, fixtures and component tests
 
-## Structure
-
-- `src/hooks/useEventStream.ts` – thin WebSocket ingest layer (connect/reconnect) that dispatches events into the reducer.
-- `src/lib/eventReducer.ts` – pure `useReducer` store deriving events, agent snapshots, edge pulses, topology, and the sticky human-facing agent.
-- `src/lib/utils.ts`, `src/lib/treeLayout.ts`, `src/lib/treePaths.ts`, `src/lib/channels.ts`, `src/lib/activityFeed.ts`, `src/lib/icons.ts` – pure derivation helpers (snapshots, liveness, opacity, tree layout, edge/pulse paths, channel detection, feed filtering, icon mapping).
-- `src/components/tree/` – SVG tree renderer (`TreeGraph`, `TreeNode`, `TreeEdge`).
-- `src/components/ActivityFeed.tsx`, `ActivityDetail.tsx`, `AgentRoster.tsx`, `AgentDetail.tsx`, `StatusStrip.tsx`, `InstanceDetails.tsx`, `ErrorBoundary.tsx` – supporting panels + diagnostics (the full-screen instance details overlay opens from the status-bar liveness indicator).
-- `src/lib/types.ts` – Canonical telemetry types mirrored from the backend.
-- `src/index.css` / `App.css` – design tokens (colors + typography) single-sourced in `index.css` `:root`; keep modifications intentional.
-- `src/**/*.test.ts(x)` – Vitest suite (`npm test`).
-
-Frontend changes must stay in sync with backend schema updates and be recorded in `docs/decision-log.md` when they alter contracts.
+See the root `README.md` and `docs/ARCHITECTURE.md` for the full picture.

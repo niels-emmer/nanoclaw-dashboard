@@ -1,0 +1,168 @@
+"""Canonical dashboard protocol models (schema 1.0.0).
+
+The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
+on-demand detail. frontend/src/lib/types.ts mirrors these models.
+"""
+
+from __future__ import annotations
+
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+SCHEMA_VERSION = "1.0.0"
+
+AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
+Liveness = Literal["alive", "stale", "unknown"]
+ActivityKind = Literal[
+    "message", "response", "tool", "delivery", "approval", "error", "system"
+]
+SourceMode = Literal["live", "mock", "unavailable"]
+
+
+class TokenTotals(BaseModel):
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+    total: int = 0
+
+
+class AgentSnapshot(BaseModel):
+    id: str
+    label: str
+    folder: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    state: AgentState = "idle"
+    liveness: Liveness = "unknown"
+    container_status: Optional[str] = None
+    heartbeat_age_ms: Optional[int] = None
+    current_tool: Optional[str] = None
+    tool_elapsed_ms: Optional[int] = None
+    context_tokens: Optional[int] = None
+    context_limit: int = 200_000
+    context_percent: Optional[float] = None
+    tokens_today: TokenTotals = Field(default_factory=TokenTotals)
+    cost_today_usd: Optional[float] = None
+    activity_count: int = 0
+    last_active: Optional[str] = None
+    session_id: Optional[str] = None
+    skills: List[str] = Field(default_factory=list)
+    primary: bool = False
+
+
+class ChannelBucket(BaseModel):
+    id: str
+    label: str
+    count: int
+    agent_ids: List[str] = Field(default_factory=list)
+    active_agents: int = 0
+
+
+class TopologyEdge(BaseModel):
+    source: str
+    target: str
+
+
+class Topology(BaseModel):
+    channels: List[ChannelBucket] = Field(default_factory=list)
+    edges: List[TopologyEdge] = Field(default_factory=list)
+
+
+class Alert(BaseModel):
+    id: str
+    kind: str
+    severity: Literal["warning", "error"]
+    title: str
+    detail: str = ""
+    agent_id: Optional[str] = None
+
+
+class SourceStatus(BaseModel):
+    mode: SourceMode
+    ok: bool = True
+    detail: str = ""
+
+
+class InstanceInfo(BaseModel):
+    name: str = "NanoClaw"
+    version: Optional[str] = None
+    hostname: Optional[str] = None
+    platform: Optional[str] = None
+
+
+class SystemHealth(BaseModel):
+    hostname: Optional[str] = None
+    nanoclaw_version: Optional[str] = None
+    cpu_percent: Optional[float] = None
+    memory_used_mb: Optional[float] = None
+    memory_total_mb: Optional[float] = None
+    disk_used_gb: Optional[float] = None
+    disk_total_gb: Optional[float] = None
+    active_sessions: int = 0
+    total_sessions: int = 0
+    uptime_seconds: Optional[float] = None
+
+
+class UsageSummary(BaseModel):
+    tokens_today: TokenTotals = Field(default_factory=TokenTotals)
+    cost_today_usd: float = 0.0
+    cost_complete: bool = True
+    peak_context_percent: Optional[float] = None
+    unknown_models: List[str] = Field(default_factory=list)
+    pricing_note: str = ""
+
+
+class DashboardSnapshot(BaseModel):
+    schema_version: str = SCHEMA_VERSION
+    generated_at: str
+    source: SourceStatus
+    instance: InstanceInfo = Field(default_factory=InstanceInfo)
+    agents: List[AgentSnapshot] = Field(default_factory=list)
+    topology: Topology = Field(default_factory=Topology)
+    usage: UsageSummary = Field(default_factory=UsageSummary)
+    system: SystemHealth = Field(default_factory=SystemHealth)
+    alerts: List[Alert] = Field(default_factory=list)
+
+
+class ActivityEvent(BaseModel):
+    id: str
+    timestamp: str
+    kind: ActivityKind
+    source: str
+    target: str
+    summary: str
+    direction: Literal["in", "out"] = "in"
+    status: str = "info"
+    agent_id: Optional[str] = None
+    tool: Optional[str] = None
+    duration_ms: Optional[int] = None
+
+
+class LogLine(BaseModel):
+    timestamp: Optional[str] = None
+    level: str = "INFO"
+    text: str
+
+
+class AgentMessage(BaseModel):
+    id: str
+    timestamp: Optional[str] = None
+    direction: Literal["in", "out"]
+    source: str
+    target: str
+    content: str
+    status: Optional[str] = None
+
+
+def _dump(value) -> dict:
+    return value.model_dump() if hasattr(value, "model_dump") else value
+
+
+def snapshot_frame(snapshot) -> dict:
+    return {"type": "snapshot", "schema_version": SCHEMA_VERSION, "data": _dump(snapshot)}
+
+
+def activity_frame(event) -> dict:
+    return {"type": "activity", "schema_version": SCHEMA_VERSION, "event": _dump(event)}

@@ -33,18 +33,18 @@ before public disclosure.
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the system design and
 [THIRD_PARTY.md](./THIRD_PARTY.md) for dependency provenance.
 
-The WebSocket interface is currently **unauthenticated** and intended for
-**trusted LAN / VPN** deployments only. Threat models for all exposed
-surfaces live in `docs/threat-models/`. Review them before deploying
-outside a controlled network.
+The dashboard is **read-only** and intended for **trusted LAN / VPN**
+deployments only. There is no authentication: anyone who can reach the port
+can read agent telemetry, recent messages, logs and config markdown. Origin
+validation restricts browser access to loopback/private-LAN origins (or the
+explicit `NANOCLAW_ALLOWED_ORIGINS` allowlist) and rejects public hostnames
+even when `Origin` equals `Host`.
 
-The **backup/restore surface** (`/api/backup/*` and the `backups/` data store)
-is more sensitive than the telemetry stream — archives contain full nanoclaw
-config, conversation history, and a passphrase-encrypted `.env`. It is
-origin-validated like the rest of the API and can additionally require a
-shared secret (`NANOCLAW_BACKUP_TOKEN` → `X-Backup-Token` header). Backups
-are written mode-restricted (0600/0700) and `backups/` is gitignored. See
-`docs/threat-models/2026-07-25.md` for the full analysis.
+There are **no write endpoints** (GET + WebSocket only) and no secrets in the
+frontend bundle. Backup/restore is a host-side CLI (`docs/BACKUP.md`) and is
+not exposed over HTTP; the Compose stack mounts nanoclaw read-only and has no
+writable volumes. The current threat model is
+`docs/threat-models/2026-12-31.md`.
 
 ## Governance
 

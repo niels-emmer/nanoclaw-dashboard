@@ -1,0 +1,873 @@
+"""Live read-only telemetry source for a nanoclaw install.
+
+All data comes from SQLite in read-only mode, session JSONL files and the log
+file. Nothing here writes to the nanoclaw tree. Schema problems degrade the
+source explicitly instead of falling back to mock data.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+import time
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+from uuid import uuid4
+
+from ...config import Settings
+from ...logging import get_logger
+from ...models import SCHEMA_VERSION, ActivityEvent, activity_frame, snapshot_frame
+from ...pricing import Pricing
+from ...util import empty_tokens, normalize_timestamp, safe_float, summarize, utc_now_iso
+from ..base import TelemetrySource
+from .central import CentralReader, SchemaError
+from .config_files import collect_config_groups, read_config_file
+from .host import HostMetrics, instance_info
+from .logs import LogTailer
+from .usage import UsageTracker
+
+log = get_logger(__name__)
+
+CHANNEL_LABELS = {
+    "whatsapp": "WhatsApp",
+    "matrix": "Matrix",
+    "mobile": "Mobile",
+    "telegram": "Telegram",
+    "discord": "Discord",
+    "slack": "Slack",
+    "signal": "Signal",
+    "cli": "CLI",
+    "tasker": "Tasker",
+    "imessage": "iMessage",
+    "email": "Email",
+    "sms": "SMS",
+    "agent": "Agent bus",
+}
+STALE_HEARTBEAT_MS = 120_000
+ERROR_STATE_TTL_S = 120
+HISTORY_LIMIT = 30
+
+
+def channel_label(channel_type: Optional[str]) -> str:
+    key = (channel_type or "user").lower()
+    return CHANNEL_LABELS.get(key, key.replace("_", " ").title())
+
+
+def _now_epoch() -> float:
+    return time.time()
+
+
+def _iso_to_epoch(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    try:
+        from datetime import datetime
+
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+class SessionWatcher:
+    """Tails one session's inbound/outbound SQLite databases."""
+
+    def __init__(self, session_id: str, agent_group_id: str, path: Path) -> None:
+        self.session_id = session_id
+        self.agent_group_id = agent_group_id
+        self.path = path
+        self.inbound_path = path / "inbound.db"
+        self.outbound_path = path / "outbound.db"
+        self.heartbeat_path = path / ".heartbeat"
+        self._in_mtime = 0.0
+        self._out_mtime = 0.0
+        self._last_in_seq = 0
+        self._last_out_seq = 0
+        self._container_state: Optional[dict] = None
+        self._acks: Dict[str, str] = {}
+        self._failed: set[str] = set()
+        self._primed = False
+
+    def _conn(self, db: Path) -> sqlite3.Connection:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        return conn
+
+    def _stat_mtime(self, path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def prime(self) -> None:
+        if self._primed:
+            return
+        self._primed = True
+        if self.inbound_path.is_file():
+            try:
+                conn = self._conn(self.inbound_path)
+                try:
+                    row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM messages_in").fetchone()
+                    self._last_in_seq = int(row["m"] or 0)
+                    for r in conn.execute(
+                        "SELECT message_out_id, status FROM delivered WHERE status = 'failed'"
+                    ):
+                        self._failed.add(r["message_out_id"])
+                finally:
+                    conn.close()
+                self._in_mtime = self._stat_mtime(self.inbound_path)
+            except sqlite3.DatabaseError:
+                pass
+        if self.outbound_path.is_file():
+            try:
+                conn = self._conn(self.outbound_path)
+                try:
+                    row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM messages_out").fetchone()
+                    self._last_out_seq = int(row["m"] or 0)
+                    cs = conn.execute("SELECT * FROM container_state WHERE id = 1").fetchone()
+                    self._container_state = dict(cs) if cs else None
+                    for r in conn.execute("SELECT message_id, status FROM processing_ack"):
+                        self._acks[r["message_id"]] = r["status"]
+                finally:
+                    conn.close()
+                self._out_mtime = self._stat_mtime(self.outbound_path)
+            except sqlite3.DatabaseError:
+                pass
+
+    def poll(self) -> dict:
+        if not self._primed:
+            self.prime()
+        result: Dict[str, Any] = {
+            "inbound": [],
+            "outbound": [],
+            "tool": None,
+            "failed": [],
+            "acks_failed": [],
+        }
+        in_mtime = self._stat_mtime(self.inbound_path)
+        if in_mtime and in_mtime != self._in_mtime:
+            self._in_mtime = in_mtime
+            try:
+                conn = self._conn(self.inbound_path)
+                try:
+                    rows = conn.execute(
+                        "SELECT id, seq, timestamp, channel_type, content, source_session_id, tries, status "
+                        "FROM messages_in WHERE seq > ? ORDER BY seq LIMIT 50",
+                        (self._last_in_seq,),
+                    ).fetchall()
+                    for row in rows:
+                        self._last_in_seq = max(self._last_in_seq, int(row["seq"] or 0))
+                        result["inbound"].append(dict(row))
+                    failed_rows = conn.execute(
+                        "SELECT message_out_id, status, delivered_at FROM delivered WHERE status = 'failed'"
+                    ).fetchall()
+                    for row in failed_rows:
+                        key = row["message_out_id"]
+                        if key not in self._failed:
+                            self._failed.add(key)
+                            result["failed"].append(dict(row))
+                finally:
+                    conn.close()
+            except sqlite3.DatabaseError as exc:
+                log.warning("session_inbound_read_failed", session=self.session_id, error=str(exc))
+
+        out_mtime = self._stat_mtime(self.outbound_path)
+        if out_mtime and out_mtime != self._out_mtime:
+            self._out_mtime = out_mtime
+            try:
+                conn = self._conn(self.outbound_path)
+                try:
+                    rows = conn.execute(
+                        "SELECT id, seq, timestamp, channel_type, content, in_reply_to "
+                        "FROM messages_out WHERE seq > ? ORDER BY seq LIMIT 50",
+                        (self._last_out_seq,),
+                    ).fetchall()
+                    for row in rows:
+                        self._last_out_seq = max(self._last_out_seq, int(row["seq"] or 0))
+                        result["outbound"].append(dict(row))
+                    cs = conn.execute("SELECT * FROM container_state WHERE id = 1").fetchone()
+                    state = dict(cs) if cs else None
+                    if state != self._container_state:
+                        self._container_state = state
+                        result["tool"] = state
+                    for row in conn.execute("SELECT message_id, status, status_changed FROM processing_ack"):
+                        mid = row["message_id"]
+                        if self._acks.get(mid) != row["status"]:
+                            self._acks[mid] = row["status"]
+                            if row["status"] == "failed":
+                                result["acks_failed"].append(dict(row))
+                finally:
+                    conn.close()
+            except sqlite3.DatabaseError as exc:
+                log.warning("session_outbound_read_failed", session=self.session_id, error=str(exc))
+        return result
+
+    def heartbeat_age_ms(self) -> Optional[int]:
+        try:
+            mtime = self.heartbeat_path.stat().st_mtime
+        except OSError:
+            return None
+        return max(0, int((time.time() - mtime) * 1000))
+
+    def recent_rows(self, limit: int = 4) -> Tuple[List[dict], List[dict]]:
+        inbound: List[dict] = []
+        outbound: List[dict] = []
+        if self.inbound_path.is_file():
+            try:
+                conn = self._conn(self.inbound_path)
+                try:
+                    rows = conn.execute(
+                        "SELECT id, seq, timestamp, channel_type, content, source_session_id "
+                        "FROM messages_in ORDER BY seq DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                    inbound = [dict(r) for r in rows]
+                finally:
+                    conn.close()
+            except sqlite3.DatabaseError:
+                pass
+        if self.outbound_path.is_file():
+            try:
+                conn = self._conn(self.outbound_path)
+                try:
+                    rows = conn.execute(
+                        "SELECT id, seq, timestamp, channel_type, content, in_reply_to "
+                        "FROM messages_out ORDER BY seq DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                    outbound = [dict(r) for r in rows]
+                finally:
+                    conn.close()
+            except sqlite3.DatabaseError:
+                pass
+        return inbound, outbound
+
+
+class NanoclawSource(TelemetrySource):
+    mode = "live"
+
+    def __init__(self, settings: Settings) -> None:
+        self.root = settings.root_path
+        data_dir = self.root / "data"
+        self.sessions_root = data_dir / "v2-sessions"
+        central_path = data_dir / "v2.db"
+        try:
+            self.central = CentralReader(central_path)
+        except SchemaError:
+            raise
+        self.pricing = Pricing(settings.pricing_file)
+        self.usage = UsageTracker(self.root, self.pricing)
+        self.logs_tailer = LogTailer(settings.logs_path)
+        self.host = HostMetrics(self.root)
+        self.poll_interval_s = settings.poll_interval_ms / 1000.0
+        self._central: Dict[str, Any] = self.central.refresh()
+        self._groups: Dict[str, dict] = {}
+        self._configs: Dict[str, dict] = {}
+        self._labels: Dict[str, str] = {}
+        self._sessions: List[dict] = []
+        self._watchers: Dict[str, SessionWatcher] = {}
+        self._agent_last_session: Dict[str, str] = {}
+        self._agent_runtime: Dict[str, dict] = {}
+        self._inbound_cache: "OrderedDict[str, dict]" = OrderedDict()
+        self._tool_runtime: Dict[str, dict] = {}
+        self._seen_approvals: set[str] = set()
+        self._last_approval_ids: set[str] = set()
+        self._pending_history: List[ActivityEvent] = []
+        self._apply_central(seed=True)
+
+    # ------------------------------------------------------------- central state
+
+    def _label(self, agent_id: str) -> str:
+        if agent_id in self._labels:
+            return self._labels[agent_id]
+        group = self._groups.get(agent_id)
+        if group:
+            return str(group.get("name") or agent_id)
+        return agent_id
+
+    def _apply_central(self, seed: bool = False) -> None:
+        data = self.central.refresh()
+        self._central = data
+        self._groups = {g["id"]: g for g in data["groups"]}
+        self._configs = data["configs"]
+        labels = {}
+        for gid, group in self._groups.items():
+            cfg = self._configs.get(gid) or {}
+            assistant_name = (cfg.get("assistant_name") or "").strip()
+            name = (group.get("name") or "").strip()
+            labels[gid] = assistant_name or name or gid
+        self._labels = labels
+        self._sessions = data["sessions"]
+
+        # Sessions -> watchers (only session folders that exist on disk)
+        new_watchers: Dict[str, SessionWatcher] = {}
+        for row in self._sessions:
+            sid = row["id"]
+            gid = row["agent_group_id"]
+            path = self.sessions_root / gid / sid
+            if not path.is_dir():
+                continue
+            watcher = self._watchers.get(sid)
+            if watcher is None:
+                watcher = SessionWatcher(sid, gid, path)
+                watcher.prime()
+                state = watcher._container_state
+                if seed and state and state.get("current_tool"):
+                    self._tool_runtime[gid] = {
+                        "tool": state.get("current_tool"),
+                        "started_at": state.get("tool_started_at"),
+                        "declared_timeout_ms": state.get("tool_declared_timeout_ms"),
+                        "updated_at": state.get("updated_at"),
+                    }
+            new_watchers[sid] = watcher
+        self._watchers = new_watchers
+
+        for row in self._sessions:
+            gid = row["agent_group_id"]
+            sid = row["id"]
+            if sid not in self._watchers:
+                continue
+            current_sid = self._agent_last_session.get(gid)
+            current_row = next((r for r in self._sessions if r["id"] == current_sid), None)
+            if current_row is None or _session_rank(row) >= _session_rank(current_row):
+                self._agent_last_session[gid] = sid
+
+        # pending approvals bookkeeping
+        approvals = data.get("approvals", [])
+        current_ids = {a["approval_id"] for a in approvals}
+        if seed:
+            self._seen_approvals = set(current_ids)
+        self._last_approval_ids = current_ids
+
+    def _primary_agent_ids(self) -> set[str]:
+        primary = set()
+        mg_by_id = self._central["messaging_groups"]
+        for wiring in self._central["wirings"]:
+            if wiring["messaging_group_id"] in mg_by_id and wiring["agent_group_id"] in self._groups:
+                primary.add(wiring["agent_group_id"])
+        return primary
+
+    # ------------------------------------------------------------------ polling
+
+    def _collect_events(self, tick: dict) -> List[ActivityEvent]:
+        events: List[ActivityEvent] = []
+        for sid, data in tick.items():
+            watcher = self._watchers.get(sid)
+            if watcher is None:
+                continue
+            gid = watcher.agent_group_id
+            label = self._label(gid)
+            for row in data["inbound"]:
+                ev = self._inbound_event(watcher, row)
+                if ev:
+                    events.append(ev)
+            for row in data["outbound"]:
+                ev = self._outbound_event(watcher, row)
+                if ev:
+                    events.append(ev)
+            if data.get("tool"):
+                ev = self._tool_event(watcher, data["tool"])
+                if ev:
+                    events.append(ev)
+            for row in data.get("failed", []):
+                events.append(
+                    ActivityEvent(
+                        id=str(uuid4()),
+                        timestamp=normalize_timestamp(row.get("delivered_at")) or utc_now_iso(),
+                        kind="error",
+                        source=label,
+                        target="delivery",
+                        summary="Message delivery failed",
+                        status="failed",
+                        agent_id=gid,
+                    )
+                )
+                self._mark_error(gid)
+            for row in data.get("acks_failed", []):
+                events.append(
+                    ActivityEvent(
+                        id=str(uuid4()),
+                        timestamp=normalize_timestamp(row.get("status_changed")) or utc_now_iso(),
+                        kind="error",
+                        source=label,
+                        target="processing",
+                        summary=f"Processing failed for message {str(row.get('message_id'))[:8]}",
+                        status="failed",
+                        agent_id=gid,
+                    )
+                )
+                self._mark_error(gid)
+        return events
+
+    def _inbound_event(self, watcher: SessionWatcher, row: dict) -> Optional[ActivityEvent]:
+        gid = watcher.agent_group_id
+        content = row.get("content")
+        if not content:
+            return None
+        source_label = "User"
+        source_session = row.get("source_session_id")
+        if source_session:
+            src = next((s for s in self._sessions if s["id"] == source_session), None)
+            source_label = self._label(src["agent_group_id"]) if src else "Agent"
+        elif row.get("channel_type"):
+            source_label = channel_label(row.get("channel_type"))
+        self._remember_inbound(
+            row.get("id"),
+            {
+                "agent_group_id": gid,
+                "channel_type": row.get("channel_type"),
+                "source_session_id": source_session,
+            },
+        )
+        self._bump_activity(gid, row.get("timestamp"))
+        return ActivityEvent(
+            id=str(uuid4()),
+            timestamp=normalize_timestamp(row.get("timestamp")) or utc_now_iso(),
+            kind="message",
+            source=source_label,
+            target=self._label(gid),
+            summary=summarize(content),
+            direction="in",
+            agent_id=gid,
+        )
+
+    def _outbound_event(self, watcher: SessionWatcher, row: dict) -> Optional[ActivityEvent]:
+        gid = watcher.agent_group_id
+        content = row.get("content")
+        if not content:
+            return None
+        target_label = None
+        if row.get("channel_type"):
+            target_label = channel_label(row.get("channel_type"))
+        elif row.get("in_reply_to") and row["in_reply_to"] in self._inbound_cache:
+            cached = self._inbound_cache[row["in_reply_to"]]
+            if cached.get("source_session_id"):
+                src = next((s for s in self._sessions if s["id"] == cached["source_session_id"]), None)
+                target_label = self._label(src["agent_group_id"]) if src else "Agent"
+            elif cached.get("channel_type"):
+                target_label = channel_label(cached["channel_type"])
+        target_label = target_label or "User"
+        self._bump_activity(gid, row.get("timestamp"))
+        return ActivityEvent(
+            id=str(uuid4()),
+            timestamp=normalize_timestamp(row.get("timestamp")) or utc_now_iso(),
+            kind="response",
+            source=self._label(gid),
+            target=target_label,
+            summary=summarize(content),
+            direction="out",
+            status="completed",
+            agent_id=gid,
+        )
+
+    def _tool_event(self, watcher: SessionWatcher, state: Optional[dict]) -> Optional[ActivityEvent]:
+        gid = watcher.agent_group_id
+        prev = self._tool_runtime.get(gid) or {}
+        tool = state.get("current_tool") if state else None
+        prev_tool = prev.get("tool")
+        if not tool and not prev_tool:
+            return None
+        if tool == prev_tool:
+            return None
+        now = utc_now_iso()
+        self._tool_runtime[gid] = {
+            "tool": tool,
+            "started_at": state.get("tool_started_at") if state else None,
+            "declared_timeout_ms": state.get("tool_declared_timeout_ms") if state else None,
+            "updated_at": state.get("updated_at") if state else None,
+        }
+        if tool:
+            self._bump_activity(gid, None)
+            return ActivityEvent(
+                id=str(uuid4()),
+                timestamp=normalize_timestamp(state.get("tool_started_at") if state else None) or now,
+                kind="tool",
+                source=self._label(gid),
+                target="tool",
+                summary=f"Running {tool}",
+                status="running",
+                agent_id=gid,
+                tool=str(tool),
+            )
+        return ActivityEvent(
+            id=str(uuid4()),
+            timestamp=now,
+            kind="tool",
+            source=self._label(gid),
+            target="tool",
+            summary=f"{prev_tool} finished",
+            status="completed",
+            agent_id=gid,
+            tool=str(prev_tool),
+        )
+
+    def _remember_inbound(self, message_id: Optional[str], info: dict) -> None:
+        if not message_id:
+            return
+        self._inbound_cache[message_id] = info
+        self._inbound_cache.move_to_end(message_id)
+        while len(self._inbound_cache) > 800:
+            self._inbound_cache.popitem(last=False)
+
+    def _runtime(self, agent_id: str) -> dict:
+        return self._agent_runtime.setdefault(
+            agent_id, {"activity_count": 0, "last_active": None, "last_error_ts": 0.0}
+        )
+
+    def _bump_activity(self, agent_id: str, timestamp: Optional[str]) -> None:
+        rt = self._runtime(agent_id)
+        rt["activity_count"] += 1
+        rt["last_active"] = normalize_timestamp(timestamp) or utc_now_iso()
+
+    def _mark_error(self, agent_id: str) -> None:
+        self._runtime(agent_id)["last_error_ts"] = _now_epoch()
+
+    # ------------------------------------------------------------------ history
+
+    def _seed_history(self) -> List[ActivityEvent]:
+        events: List[ActivityEvent] = []
+        for sid, watcher in self._watchers.items():
+            gid = watcher.agent_group_id
+            inbound, outbound = watcher.recent_rows(limit=3)
+            for row in inbound:
+                content = row.get("content")
+                if not content:
+                    continue
+                source_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                if row.get("source_session_id"):
+                    src = next((s for s in self._sessions if s["id"] == row["source_session_id"]), None)
+                    source_label = self._label(src["agent_group_id"]) if src else "Agent"
+                events.append(
+                    ActivityEvent(
+                        id=str(uuid4()),
+                        timestamp=normalize_timestamp(row.get("timestamp")) or utc_now_iso(),
+                        kind="message",
+                        source=source_label,
+                        target=self._label(gid),
+                        summary=summarize(content),
+                        direction="in",
+                        agent_id=gid,
+                    )
+                )
+            for row in outbound:
+                content = row.get("content")
+                if not content:
+                    continue
+                target_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                events.append(
+                    ActivityEvent(
+                        id=str(uuid4()),
+                        timestamp=normalize_timestamp(row.get("timestamp")) or utc_now_iso(),
+                        kind="response",
+                        source=self._label(gid),
+                        target=target_label,
+                        summary=summarize(content),
+                        direction="out",
+                        agent_id=gid,
+                    )
+                )
+        events.sort(key=lambda e: e.timestamp, reverse=True)
+        return events[:HISTORY_LIMIT]
+
+    # ---------------------------------------------------------------- snapshots
+
+    def _session_row(self, agent_id: str) -> Optional[dict]:
+        sid = self._agent_last_session.get(agent_id)
+        if not sid:
+            return None
+        return next((s for s in self._sessions if s["id"] == sid), None)
+
+    def _build_agent(self, group: dict, primary: set[str], now: float) -> dict:
+        gid = group["id"]
+        cfg = self._configs.get(gid) or {}
+        usage = self.usage.agent_usage(gid)
+        rt = self._runtime(gid)
+        session = self._session_row(gid)
+        container_status = session.get("container_status") if session else None
+        watcher = self._watchers.get(session["id"]) if session else None
+        heartbeat = watcher.heartbeat_age_ms() if watcher else None
+        liveness = "unknown"
+        if container_status == "running" and heartbeat is not None:
+            liveness = "alive" if heartbeat <= STALE_HEARTBEAT_MS else "stale"
+
+        state = "idle"
+        if container_status == "running":
+            state = "running"
+        elif container_status in ("starting", "spinning_up"):
+            state = "spinning_up"
+        if now - float(rt.get("last_error_ts") or 0) < ERROR_STATE_TTL_S:
+            state = "error"
+
+        tool_state = self._tool_runtime.get(gid) or {}
+        current_tool = tool_state.get("tool") if state == "running" else None
+        tool_elapsed = None
+        if current_tool:
+            started = _iso_to_epoch(tool_state.get("started_at")) or _iso_to_epoch(tool_state.get("updated_at"))
+            if started:
+                tool_elapsed = max(0, int((now - started) * 1000))
+
+        return {
+            "id": gid,
+            "label": self._label(gid),
+            "folder": group.get("folder"),
+            "provider": cfg.get("provider") or group.get("agent_provider"),
+            "model": usage.get("model") or cfg.get("model"),
+            "state": state,
+            "liveness": liveness,
+            "container_status": container_status,
+            "heartbeat_age_ms": heartbeat,
+            "current_tool": current_tool,
+            "tool_elapsed_ms": tool_elapsed,
+            "context_tokens": usage.get("context_tokens"),
+            "context_limit": usage.get("context_limit", 200_000),
+            "context_percent": usage.get("context_percent"),
+            "tokens_today": usage.get("tokens_today") or empty_tokens(),
+            "cost_today_usd": usage.get("cost_today_usd"),
+            "activity_count": int(rt.get("activity_count") or 0),
+            "last_active": normalize_timestamp(session.get("last_active")) if session else rt.get("last_active"),
+            "session_id": session.get("id") if session else None,
+            "skills": cfg.get("skills") or [],
+            "primary": gid in primary,
+        }
+
+    def _build_topology(self, agents: List[dict], primary: set[str]) -> dict:
+        group_ids = {a["id"] for a in agents}
+        mg_by_id = self._central["messaging_groups"]
+        agents_by_channel: Dict[str, set[str]] = {}
+        wired_agents: Dict[str, set[str]] = {}
+        for wiring in self._central["wirings"]:
+            mg = mg_by_id.get(wiring["messaging_group_id"])
+            gid = wiring["agent_group_id"]
+            if not mg or gid not in group_ids:
+                continue
+            ctype = mg.get("channel_type") or "unknown"
+            agents_by_channel.setdefault(ctype, set()).add(gid)
+            wired_agents.setdefault(ctype, set())
+        counts: Dict[str, int] = {}
+        for mg in mg_by_id.values():
+            ctype = mg.get("channel_type") or "unknown"
+            counts[ctype] = counts.get(ctype, 0) + 1
+        running = {a["id"] for a in agents if a["state"] == "running"}
+        channels = []
+        for ctype, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            wired = agents_by_channel.get(ctype, set())
+            channels.append(
+                {
+                    "id": ctype,
+                    "label": channel_label(ctype),
+                    "count": count,
+                    "agent_ids": sorted(wired),
+                    "active_agents": len(wired & running),
+                }
+            )
+        edges = []
+        seen = set()
+        for dest in self._central["destinations"]:
+            if dest.get("target_type") != "agent":
+                continue
+            src = dest.get("agent_group_id")
+            tgt = dest.get("target_id")
+            if src in group_ids and tgt in group_ids and src != tgt and (src, tgt) not in seen:
+                seen.add((src, tgt))
+                edges.append({"source": src, "target": tgt})
+        return {"channels": channels, "edges": edges}
+
+    def _build_alerts(self, agents: List[dict], source_ok: bool = True) -> List[dict]:
+        alerts: List[dict] = []
+        for approval in self._central.get("approvals", []):
+            title = (approval.get("title") or "").strip() or approval.get("action") or "Approval requested"
+            alerts.append(
+                {
+                    "id": f"approval-{approval['approval_id']}",
+                    "kind": "approval",
+                    "severity": "warning",
+                    "title": title,
+                    "detail": str(approval.get("action") or ""),
+                    "agent_id": approval.get("agent_group_id"),
+                }
+            )
+        for agent in agents:
+            if agent["state"] == "running" and agent["liveness"] == "stale":
+                age_s = int((agent.get("heartbeat_age_ms") or 0) / 1000)
+                alerts.append(
+                    {
+                        "id": f"stale-{agent['id']}",
+                        "kind": "stale",
+                        "severity": "warning",
+                        "title": f"{agent['label']} heartbeat stale",
+                        "detail": f"No heartbeat for {age_s}s",
+                        "agent_id": agent["id"],
+                    }
+                )
+            pct = agent.get("context_percent")
+            if pct is not None and pct >= 85:
+                alerts.append(
+                    {
+                        "id": f"context-{agent['id']}",
+                        "kind": "context",
+                        "severity": "error" if pct >= 95 else "warning",
+                        "title": f"{agent['label']} context at {pct:.0f}%",
+                        "detail": f"{agent.get('context_tokens') or 0:,} of {agent.get('context_limit') or 0:,} tokens",
+                        "agent_id": agent["id"],
+                    }
+                )
+        recent_errors = self.logs_tailer.recent_error_count(80)
+        if recent_errors:
+            alerts.append(
+                {
+                    "id": "log-errors",
+                    "kind": "log",
+                    "severity": "warning",
+                    "title": f"{recent_errors} recent error line(s) in nanoclaw.log",
+                    "detail": "Open Operations → Logs for the tail.",
+                }
+            )
+        if not source_ok:
+            alerts.append(
+                {
+                    "id": "source-degraded",
+                    "kind": "source",
+                    "severity": "error",
+                    "title": "Live source degraded",
+                    "detail": "Some nanoclaw data could not be read.",
+                }
+            )
+        return alerts
+
+    def snapshot(self) -> dict:
+        now = _now_epoch()
+        primary = self._primary_agent_ids()
+        agents = [self._build_agent(g, primary, now) for g in self._central["groups"]]
+        topology = self._build_topology(agents, primary)
+        usage = self.usage.summary()
+        system = self.host.sample()
+        system["active_sessions"] = sum(
+            1 for a in agents if a.get("container_status") == "running"
+        )
+        system["total_sessions"] = len(self._sessions)
+        instance = instance_info(self.root)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "generated_at": utc_now_iso(),
+            "source": {"mode": "live", "ok": True, "detail": f"reading {self.root.name}"},
+            "instance": instance,
+            "agents": agents,
+            "topology": topology,
+            "usage": usage,
+            "system": system,
+            "alerts": self._build_alerts(agents),
+        }
+
+    async def stream(self):
+        if not self._pending_history:
+            self._pending_history = self._seed_history()
+            for event in reversed(self._pending_history):
+                yield activity_frame(event)
+            self._pending_history = []
+        while True:
+            started = time.monotonic()
+            try:
+                self._apply_central()
+            except (SchemaError, sqlite3.DatabaseError) as exc:
+                log.warning("central_refresh_failed", error=str(exc))
+            self.usage.poll()
+            self.logs_tailer.poll()
+            tick: Dict[str, dict] = {}
+            for sid, watcher in list(self._watchers.items()):
+                tick[sid] = watcher.poll()
+            events = self._collect_events(tick)
+
+            # New pending approvals -> activity events
+            for approval in self._central.get("approvals", []):
+                aid = approval["approval_id"]
+                if aid not in self._seen_approvals:
+                    self._seen_approvals.add(aid)
+                    events.append(
+                        ActivityEvent(
+                            id=str(uuid4()),
+                            timestamp=normalize_timestamp(approval.get("created_at")) or utc_now_iso(),
+                            kind="approval",
+                            source=self._label(approval.get("agent_group_id") or ""),
+                            target="admin",
+                            summary=(approval.get("title") or approval.get("action") or "Approval requested"),
+                            status="pending",
+                            agent_id=approval.get("agent_group_id"),
+                        )
+                    )
+            for event in sorted(events, key=lambda e: e.timestamp):
+                yield activity_frame(event)
+            yield snapshot_frame(self.snapshot())
+            elapsed = time.monotonic() - started
+            await asyncio.sleep(max(0.05, self.poll_interval_s - elapsed))
+
+    # -------------------------------------------------------------- REST reads
+
+    def logs(self, limit: int = 200, level: Optional[str] = None) -> List[dict]:
+        self.logs_tailer.poll()
+        return self.logs_tailer.tail(limit=limit, level=level)
+
+    def agent_messages(self, agent_id: str, limit: int = 50) -> Optional[List[dict]]:
+        if agent_id not in self._groups:
+            return None
+        rows: List[dict] = []
+        sessions = [s for s in self._sessions if s["agent_group_id"] == agent_id]
+        sessions.sort(key=lambda s: str(s.get("last_active") or ""), reverse=True)
+        for session in sessions[:3]:
+            watcher = self._watchers.get(session["id"])
+            if watcher is None:
+                continue
+            inbound, outbound = watcher.recent_rows(limit=limit)
+            for row in inbound:
+                content = str(row.get("content") or "")
+                if not content:
+                    continue
+                source_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                if row.get("source_session_id"):
+                    src = next((s for s in self._sessions if s["id"] == row["source_session_id"]), None)
+                    source_label = self._label(src["agent_group_id"]) if src else "Agent"
+                rows.append(
+                    {
+                        "id": row["id"],
+                        "timestamp": normalize_timestamp(row.get("timestamp")),
+                        "direction": "in",
+                        "source": source_label,
+                        "target": self._label(agent_id),
+                        "content": content[:4000],
+                        "status": row.get("status"),
+                    }
+                )
+            for row in outbound:
+                content = str(row.get("content") or "")
+                if not content:
+                    continue
+                target_label = channel_label(row.get("channel_type")) if row.get("channel_type") else "User"
+                rows.append(
+                    {
+                        "id": row["id"],
+                        "timestamp": normalize_timestamp(row.get("timestamp")),
+                        "direction": "out",
+                        "source": self._label(agent_id),
+                        "target": target_label,
+                        "content": content[:4000],
+                    }
+                )
+        rows.sort(key=lambda r: str(r.get("timestamp") or ""), reverse=True)
+        return rows[:limit]
+
+    def config_groups(self) -> List[dict]:
+        return collect_config_groups(self.root)
+
+    def config_file(self, path: str) -> Optional[dict]:
+        return read_config_file(self.root, path)
+
+
+def _session_rank(row: dict) -> tuple:
+    status = row.get("container_status") or ""
+    active = row.get("status") or "active"
+    return (
+        1 if status == "running" else 0,
+        1 if active == "active" else 0,
+        str(row.get("last_active") or ""),
+    )

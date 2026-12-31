@@ -9,14 +9,13 @@ dependencies = [
     "fastapi==0.168.5",
     "uvicorn[standard]==0.58.0",
     "pydantic-settings==2.16.4",
-    "orjson==3.11.9",
     "structlog==26.1.0",
-    "python-dotenv==1.2.3"
+    "python-dotenv==1.2.4"
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest==9.1.1",
+    "pytest==9.2.0",
     "httpx==0.29.0",
     "pytest-asyncio==1.5.0"
 ]

@@ -1,9 +1,8 @@
-"""Nanoclaw backup / restore support.
+"""Host-side nanoclaw backup / restore library.
 
-Backups read the read-only nanoclaw mount and write archives + restore scripts
-into the dashboard's own writable backup folder. Restore is executed by a
-host-side script (``restore.sh``) because the nanoclaw data folder is
-read-only from the dashboard's perspective.
+Backups read the nanoclaw checkout and write archives + restore scripts to an
+operator-owned backup folder. Use `python -m app.backup.cli ...` on the host;
+the dashboard service no longer exposes any backup endpoints.
 """
 
 from .archive import create_backup, list_backups
