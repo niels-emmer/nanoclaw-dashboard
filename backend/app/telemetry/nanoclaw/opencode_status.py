@@ -176,10 +176,17 @@ class OpenCodeStatusReader:
                 session_updated = int(session_row["time_updated"] or 0)
             except (TypeError, ValueError):
                 session_updated = 0
+            msg_row = conn.execute(
+                "SELECT id, time_created, data FROM message WHERE session_id = ? "
+                "ORDER BY time_created DESC, id DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            latest_message_id = msg_row["id"] if msg_row is not None else None
             cutoff_ms = now_ms - MAX_PART_AGE_MS
             part_rows = conn.execute(
                 "SELECT id, message_id, time_created, time_updated, data FROM part "
-                "WHERE session_id = ? AND time_created >= ? ORDER BY time_created DESC LIMIT 40",
+                "WHERE session_id = ? AND time_created >= ? "
+                "ORDER BY time_created DESC, id DESC LIMIT 40",
                 (session_id, cutoff_ms),
             ).fetchall()
             parts: List[Dict[str, Any]] = []
@@ -193,13 +200,20 @@ class OpenCodeStatusReader:
                 parts.append(
                     {
                         "id": row["id"],
+                        "message_id": row["message_id"],
                         "created_ms": int(row["time_created"] or 0),
                         "updated_ms": int(row["time_updated"] or 0),
                         "type": data.get("type"),
                         "data": data,
                     }
                 )
+            newest_part = max(
+                parts, key=lambda p: (p["created_ms"], p["updated_ms"], p["id"]), default=None
+            )
 
+            # A tool part can only be running if it belongs to the session's
+            # newest message. A killed/interrupted turn can leave an orphaned
+            # `running` part behind; newer messages prove the agent moved on.
             running_tool: Optional[Dict[str, Any]] = None
             seen: Dict[str, str] = state["seen"]
             agent_id = state["agent_id"]
@@ -223,7 +237,11 @@ class OpenCodeStatusReader:
                     "start_ms": start_ms,
                     "duration_ms": duration_ms,
                 }
-                if status == "running" and (running_tool is None or start_ms > running_tool["start_ms"]):
+                if (
+                    status == "running"
+                    and part["message_id"] == latest_message_id
+                    and (running_tool is None or start_ms > running_tool["start_ms"])
+                ):
                     running_tool = entry
 
                 if not emit:
@@ -265,13 +283,9 @@ class OpenCodeStatusReader:
                         "running_tool": True,
                     }
                 )
-                if parts:
-                    status_payload["updated_ms"] = max(session_updated, parts[0]["updated_ms"])
+                if newest_part is not None:
+                    status_payload["updated_ms"] = max(session_updated, newest_part["updated_ms"])
             else:
-                msg_row = conn.execute(
-                    "SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY time_created DESC LIMIT 1",
-                    (session_id,),
-                ).fetchone()
                 unfinished = False
                 msg_created = 0
                 if msg_row is not None:
@@ -284,8 +298,8 @@ class OpenCodeStatusReader:
                     if msg_data.get("role") == "assistant" and not msg_time.get("completed"):
                         unfinished = True
                 if unfinished:
-                    newest_type = parts[0]["type"] if parts else None
-                    newest_updated = parts[0]["updated_ms"] if parts else msg_created
+                    newest_type = newest_part["type"] if newest_part else None
+                    newest_updated = newest_part["updated_ms"] if newest_part else msg_created
                     effective_updated = max(session_updated, msg_created, newest_updated)
                     if now_ms - effective_updated <= UNFINISHED_MAX_AGE_MS:
                         status_payload["phase"] = "responding" if newest_type == "text" else "thinking"

@@ -79,12 +79,17 @@ export default function App() {
   const { resolved, toggleTheme } = useTheme()
   const now = useNow(1000)
   const [opsOpen, setOpsOpen] = useState(false)
+  const [opsTab, setOpsTab] = useState('overview')
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
   const [selectedActivity, setSelectedActivity] = useState<ActivityEvent | null>(null)
 
   if (!snapshot) return <LoadingScreen />
 
   const selectedAgent = selectedAgentId ? snapshot.agents.find((agent) => agent.id === selectedAgentId) ?? null : null
+  const openOps = (tab = 'overview') => {
+    setOpsTab(tab)
+    setOpsOpen(true)
+  }
 
   return (
     <div className="bg-background flex h-full flex-col gap-3 overflow-hidden p-3">
@@ -94,9 +99,15 @@ export default function App() {
         now={now}
         resolvedTheme={resolved}
         onToggleTheme={toggleTheme}
-        onOpenOps={() => setOpsOpen(true)}
+        onOpenOps={() => openOps()}
       />
-      <AttentionBanner alerts={snapshot.alerts} onOpen={() => setOpsOpen(true)} />
+      <AttentionBanner
+        alerts={snapshot.alerts}
+        onOpen={() => openOps()}
+        onOpenAgent={(id) => setSelectedAgentId(id)}
+        onOpenLogs={() => openOps('logs')}
+        agentIds={snapshot.agents.map((agent) => agent.id)}
+      />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <RoutingFlow
           snapshot={snapshot}
@@ -114,7 +125,7 @@ export default function App() {
           if (!open) setSelectedAgentId(null)
         }}
       />
-      <OpsDialog open={opsOpen} onOpenChange={setOpsOpen} snapshot={snapshot} />
+      <OpsDialog open={opsOpen} onOpenChange={setOpsOpen} snapshot={snapshot} tab={opsTab} onTabChange={setOpsTab} />
       <ActivityDialog
         event={selectedActivity}
         onClose={() => setSelectedActivity(null)}

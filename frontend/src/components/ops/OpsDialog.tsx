@@ -18,6 +18,8 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   snapshot: DashboardSnapshot
+  tab: string
+  onTabChange: (tab: string) => void
 }
 
 function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -477,8 +479,7 @@ bash restore.sh import     # or: restore (full-system backups)`
   )
 }
 
-export function OpsDialog({ open, onOpenChange, snapshot }: Props) {
-  const [tab, setTab] = useState('overview')
+export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[92vh] max-w-[min(1500px,96vw)] flex-col gap-3 sm:max-w-[min(1500px,96vw)]">
@@ -488,7 +489,7 @@ export function OpsDialog({ open, onOpenChange, snapshot }: Props) {
             Instance health, usage, configuration, logs and backup instructions. Everything here is read-only.
           </DialogDescription>
         </DialogHeader>
-        <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+        <Tabs value={tab} onValueChange={onTabChange} className="flex min-h-0 flex-1 flex-col">
           <TabsList className="w-fit shrink-0">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>

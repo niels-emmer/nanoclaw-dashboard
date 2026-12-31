@@ -24,4 +24,61 @@ describe('AttentionBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))
     expect(onOpen).toHaveBeenCalled()
   })
+
+  it('offers an Open agent action for agent-scoped alerts', () => {
+    const onOpenAgent = vi.fn()
+    render(
+      <AttentionBanner
+        alerts={[
+          {
+            id: 'tool-long',
+            kind: 'stuck',
+            severity: 'warning',
+            title: 'mr-vibecoder Bash running for 17m',
+            detail: 'Tool has been running longer than 5 minutes',
+            agent_id: 'ag-vibe',
+          },
+        ]}
+        agentIds={['ag-vibe']}
+        onOpen={vi.fn()}
+        onOpenAgent={onOpenAgent}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open agent' }))
+    expect(onOpenAgent).toHaveBeenCalledWith('ag-vibe')
+  })
+
+  it('hides Open agent when the alert references an unknown agent', () => {
+    render(
+      <AttentionBanner
+        alerts={[
+          {
+            id: 'tool-long',
+            kind: 'stuck',
+            severity: 'warning',
+            title: 'Removed agent Bash running for 17m',
+            detail: '',
+            agent_id: 'ag-gone',
+          },
+        ]}
+        agentIds={['ag-vibe']}
+        onOpen={vi.fn()}
+        onOpenAgent={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Open agent' })).not.toBeInTheDocument()
+  })
+
+  it('offers a View logs action for log alerts', () => {
+    const onOpenLogs = vi.fn()
+    render(
+      <AttentionBanner
+        alerts={[{ id: 'log-errors', kind: 'log', severity: 'warning', title: '3 recent error lines in nanoclaw.log', detail: '' }]}
+        onOpen={vi.fn()}
+        onOpenLogs={onOpenLogs}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'View logs' }))
+    expect(onOpenLogs).toHaveBeenCalled()
+  })
 })

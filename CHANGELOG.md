@@ -13,7 +13,18 @@
   "Responding…"); only active turns count in the header (no more 13/14
   "running" from stale container rows). See ADR 0034.
 
+- **Contextual attention banner actions** — the banner now offers read-only
+  actions that fit the alert: **Open agent** for agent-scoped alerts (opens the
+  agent sheet), **View logs** for log alerts (opens Operations → Logs), and
+  **Details** for the Operations overview. No write routes or tokens added.
+
 ### Fixed
+
+- **Stale active tool after an interrupted turn** — `OpenCodeStatusReader` now
+  only treats a `running` tool part as live when it belongs to the session's
+  newest message. An orphaned `running` part left by a killed/interrupted
+  OpenCode turn no longer keeps the agent "working" or raises a long-running
+  tool alert once a newer message exists. See ADR 0035.
 
 - **Accurate activity pulses + edge routing (schema 1.1.0)** — `ActivityEvent` now
   carries `source_node` / `target_node`, so only the edge actually involved in

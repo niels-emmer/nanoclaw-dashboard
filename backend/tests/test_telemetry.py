@@ -278,6 +278,213 @@ def test_opencode_status_reader_tracks_tool_and_emits_events(tmp_path: Path):
     assert status["tool"] == "Read"
 
 
+def test_opencode_status_reader_ignores_running_tool_from_older_message(tmp_path: Path):
+    import os
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    ocdb_path = sessions_root / "ag-main" / "sess-1" / "opencode-xdg" / "opencode" / "opencode.db"
+    ocdb = sqlite3.connect(ocdb_path)
+    now_ms = int(time.time() * 1000)
+    newer_ms = now_ms + 10_000
+    ocdb.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        (
+            "oc-msg-2",
+            "ses-1",
+            newer_ms,
+            newer_ms,
+            json.dumps(
+                {
+                    "id": "oc-msg-2",
+                    "role": "assistant",
+                    "time": {"created": newer_ms, "completed": newer_ms + 15_000},
+                }
+            ),
+        ),
+    )
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-2",
+            "oc-msg-2",
+            "ses-1",
+            newer_ms,
+            newer_ms,
+            json.dumps({"type": "text", "text": "done"}),
+        ),
+    )
+    ocdb.execute("UPDATE session SET time_updated = ?", (newer_ms + 15_000,))
+    ocdb.commit()
+    ocdb.close()
+    future = time.time() + 5
+    os.utime(ocdb_path, (future, future))
+
+    reader = OpenCodeStatusReader(sessions_root)
+    status = reader.status("ag-main")
+    assert status["running_tool"] is False
+    assert status["phase"] is None
+    assert status["tool"] is None
+
+
+def test_opencode_status_reader_ignores_stale_part_on_incremental_poll(tmp_path: Path):
+    import os
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    ocdb_path = sessions_root / "ag-main" / "sess-1" / "opencode-xdg" / "opencode" / "opencode.db"
+    reader = OpenCodeStatusReader(sessions_root)
+    assert reader.status("ag-main")["running_tool"] is True
+
+    ocdb = sqlite3.connect(ocdb_path)
+    now_ms = int(time.time() * 1000)
+    newer_ms = now_ms + 10_000
+    ocdb.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        (
+            "oc-msg-2",
+            "ses-1",
+            newer_ms,
+            newer_ms,
+            json.dumps(
+                {
+                    "id": "oc-msg-2",
+                    "role": "assistant",
+                    "time": {"created": newer_ms, "completed": newer_ms + 15_000},
+                }
+            ),
+        ),
+    )
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-2",
+            "oc-msg-2",
+            "ses-1",
+            newer_ms,
+            newer_ms,
+            json.dumps({"type": "text", "text": "done"}),
+        ),
+    )
+    ocdb.execute("UPDATE session SET time_updated = ?", (newer_ms + 15_000,))
+    ocdb.commit()
+    ocdb.close()
+    future = time.time() + 5
+    os.utime(ocdb_path, (future, future))
+
+    reader.poll(now_ms=newer_ms + 15_000, emit=True)
+    status = reader.status("ag-main")
+    assert status["running_tool"] is False
+    assert status["phase"] is None
+
+
+def test_opencode_status_reader_tracks_parallel_running_tools_in_latest_message(tmp_path: Path):
+    import os
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    ocdb_path = sessions_root / "ag-main" / "sess-1" / "opencode-xdg" / "opencode" / "opencode.db"
+    ocdb = sqlite3.connect(ocdb_path)
+    now_ms = int(time.time() * 1000)
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-2",
+            "oc-msg-1",
+            "ses-1",
+            now_ms + 1000,
+            now_ms + 1000,
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "read",
+                    "state": {"status": "running", "time": {"start": now_ms + 1000}},
+                }
+            ),
+        ),
+    )
+    ocdb.commit()
+    ocdb.close()
+    future = time.time() + 5
+    os.utime(ocdb_path, (future, future))
+
+    reader = OpenCodeStatusReader(sessions_root)
+    status = reader.status("ag-main")
+    assert status["running_tool"] is True
+    assert status["tool"] == "Read"
+
+
+def test_live_source_clears_tool_alert_when_running_part_is_superseded(tmp_path: Path):
+    import os
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    session_dir = sessions_root / "ag-main" / "sess-1"
+    ocdb_path = session_dir / "opencode-xdg" / "opencode" / "opencode.db"
+    stale = time.time() - 3600
+    os.utime(session_dir / ".heartbeat", (stale, stale))
+    now_ms = int(time.time() * 1000)
+    old_start = now_ms - 20 * 60 * 1000
+    older_ms = now_ms - 10 * 60 * 1000
+    newer_ms = now_ms - 5 * 60 * 1000
+    ocdb = sqlite3.connect(ocdb_path)
+    ocdb.execute(
+        "UPDATE message SET time_created = ?, time_updated = ? WHERE id = 'oc-msg-1'",
+        (older_ms, older_ms),
+    )
+    ocdb.execute(
+        "UPDATE part SET time_created = ?, time_updated = ?, data = ? WHERE id = 'part-1'",
+        (
+            older_ms,
+            older_ms,
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {"status": "running", "time": {"start": old_start}},
+                }
+            ),
+        ),
+    )
+    ocdb.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        (
+            "oc-msg-2",
+            "ses-1",
+            newer_ms,
+            newer_ms,
+            json.dumps(
+                {
+                    "id": "oc-msg-2",
+                    "role": "assistant",
+                    "time": {"created": newer_ms, "completed": newer_ms + 1000},
+                }
+            ),
+        ),
+    )
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-2",
+            "oc-msg-2",
+            "ses-1",
+            newer_ms,
+            newer_ms,
+            json.dumps({"type": "text", "text": "done"}),
+        ),
+    )
+    ocdb.execute("UPDATE session SET time_updated = ?", (newer_ms + 1000,))
+    ocdb.commit()
+    ocdb.close()
+
+    source = NanoclawSource(live_settings(root))
+    snap = source.snapshot()
+    agent = next(a for a in snap["agents"] if a["id"] == "ag-main")
+    assert agent["active"] is False
+    assert agent["state"] == "idle"
+    assert not any(alert["kind"] == "stuck" for alert in snap["alerts"])
+
+
 def test_opencode_status_reader_marks_thinking_when_turn_is_open(tmp_path: Path):
     root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
     sessions_root = root / "data" / "v2-sessions"

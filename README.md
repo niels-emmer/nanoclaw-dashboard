@@ -42,7 +42,9 @@ The HTTP surface is GET-only and the backup tools are host-side.
   and routed activity pulses (only the edge actually in use highlights).
 - **KPI header + attention banner** — working agents, peak context, tokens and
   estimated cost today, host CPU/memory, pending approvals, tool timeouts,
-  context pressure and log errors.
+  context pressure and log errors. The banner keeps the dashboard read-only:
+  agent alerts open the agent sheet, log alerts open Operations → Logs, and
+  Details opens the Operations overview.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
   filterable by All / Messages / Tools / Alerts.
 - **Agent drill-down** — click any agent for state, session, model, skills,
