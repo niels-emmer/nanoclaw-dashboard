@@ -87,6 +87,11 @@ external proxy Docker network; nothing is exposed on the host.
 
 ## Keeping the demo in sync
 
+**Policy:** the public demo must always run the latest green `main`. The sync
+script below is the supported way to guarantee that; if CI job names change,
+update `REQUIRED_CHECKS` in `scripts/sync_demo.sh` so the gate keeps working.
+
+
 `scripts/sync_demo.sh` updates a demo checkout to `origin/main` once the
 required GitHub checks (`test-backend`, `build-frontend`, `test-frontend`,
 `deps-python`, `deps-node`, `secrets`) are green on that commit. It:

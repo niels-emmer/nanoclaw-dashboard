@@ -80,6 +80,24 @@ nanoclaw-dashboard/
   Frontend `:4173`, backend `:8000`. No backup volume, no writable mounts.
 - Live-debugging loop: **fix → validate (lint/build/test) → push to main → deploy to host**.
 
+## Demo sync policy (must stay current)
+
+- The **public demo must always serve the latest green `main`** — never leave it
+  on an old feature branch or stale build.
+- The demo host runs `scripts/sync_demo.sh` from cron (every 10 minutes): it
+  fetches `origin/main`, waits for the required GitHub check-runs
+  (`test-backend`, `build-frontend`, `test-frontend`, `deps-python`,
+  `deps-node`, `secrets`) to be green, fast-forwards, rebuilds the demo compose
+  stack, verifies `/health` (`source: mock`) and the frontend title through the
+  frontend container, and rolls back on failure.
+- If CI job names change, update `REQUIRED_CHECKS` in `scripts/sync_demo.sh`.
+- After a change that affects the demo (UI, mock profile, compose, `.env`
+  keys), verify the public demo reflects `main`; run the sync script on the
+  demo host to deploy immediately instead of waiting for cron.
+- Public demos behind a domain must set `NANOCLAW_ALLOWED_ORIGINS` in the host
+  `.env` (otherwise WebSocket connections close with 4003). Host-specific
+  values stay on the host — never commit them.
+
 ## Visual + UX requirements
 
 - **Flat**, modern light **and** dark themes via CSS-variable tokens in
