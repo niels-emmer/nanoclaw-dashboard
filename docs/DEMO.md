@@ -44,14 +44,18 @@ external proxy Docker network; nothing is exposed on the host.
    ```
 
    The demo override sets `NANOCLAW_MOCK_PROFILE=demo` and forces
-   `NANOCLAW_ENABLED=false` itself, so the default `.env` works as-is — even
-   one copied from a production host. Keep `VITE_BACKEND_WS_URL` blank (the
-   override forces it empty at build time). Add the host-specific values here,
-   including the reverse-proxy network name:
+   `NANOCLAW_ENABLED=false` itself. Keep `VITE_BACKEND_WS_URL` blank (the
+   override forces it empty at build time). Add the host-specific values here:
 
    ```sh
    NANOCLAW_PROXY_NETWORK=<your-proxy-network-name>
+   # Required when the demo is served on a public domain: the backend rejects
+   # browser origins that are not loopback/LAN (WebSocket closes with 4003).
+   NANOCLAW_ALLOWED_ORIGINS=https://<your-demo-domain>
    ```
+
+   `NANOCLAW_ALLOWED_ORIGINS` accepts a comma-separated list. Leave it empty
+   only for a LAN-only demo.
 
 3. **Ensure the proxy network exists** (create it if your reverse proxy
    hasn't):
@@ -108,9 +112,9 @@ every 10 minutes via `crontab -e`):
 ```
 
 Notes:
-- The checkout must be on `main` with no local modifications. The reverse-proxy
-  network name stays in the host's gitignored `.env` (`NANOCLAW_PROXY_NETWORK`);
-  a minimal `.env` only needs that key.
+- The checkout must be on `main` with no local modifications. Host-specific
+  values stay in the gitignored `.env`: `NANOCLAW_PROXY_NETWORK` for the proxy
+  network and `NANOCLAW_ALLOWED_ORIGINS` for the public demo domain.
 - If the target commit is still building or failed CI, the script logs
   “CI not green” and retries on the next run. Set `DEMO_SYNC_SKIP_CI=1` only for
   an emergency manual bypass.
