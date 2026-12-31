@@ -81,6 +81,44 @@ external proxy Docker network; nothing is exposed on the host.
    proxies `/ws/` and `/api/` to the backend internally, so the browser only
    ever talks to the frontend.
 
+## Keeping the demo in sync
+
+`scripts/sync_demo.sh` updates a demo checkout to `origin/main` once the
+required GitHub checks (`test-backend`, `build-frontend`, `test-frontend`,
+`deps-python`, `deps-node`, `secrets`) are green on that commit. It:
+
+1. fetches `origin/main` and exits when already current;
+2. refuses to touch a checkout with modified tracked files;
+3. fast-forwards to the target commit;
+4. rebuilds and restarts `docker-compose.yml` + `docker-compose.demo.yml`;
+5. verifies `/health` (mock source) and the frontend title through the frontend
+   container, rolling back to the previous commit on failure.
+
+Run it manually from the checkout:
+
+```sh
+./scripts/sync_demo.sh
+```
+
+To keep the demo updated automatically, schedule it on the demo host (example:
+every 10 minutes via `crontab -e`):
+
+```cron
+*/10 * * * * /path/to/nanoclaw-dashboard-demo/scripts/sync_demo.sh >> /path/to/nanoclaw-dashboard-demo-sync.log 2>&1
+```
+
+Notes:
+- The checkout must be on `main` with no local modifications. The reverse-proxy
+  network name stays in the host's gitignored `.env` (`NANOCLAW_PROXY_NETWORK`);
+  a minimal `.env` only needs that key.
+- If the target commit is still building or failed CI, the script logs
+  “CI not green” and retries on the next run. Set `DEMO_SYNC_SKIP_CI=1` only for
+  an emergency manual bypass.
+- Optional `GITHUB_TOKEN` avoids the unauthenticated GitHub API rate limit
+  (60 requests/hour); the script only queries the API when a new commit is
+  detected.
+- Logs go to stdout; failures leave the previously running stack in place.
+
 ## Privacy
 
 - The repo contains **no personal or host-specific information**. VPS address,

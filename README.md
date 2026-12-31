@@ -107,8 +107,9 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d
 ```
 
 Exposes only the frontend on an external proxy network (`NANOCLAW_PROXY_NETWORK`
-in the host's gitignored `.env`); no host ports, no nanoclaw mount. See
-[docs/DEMO.md](docs/DEMO.md).
+in the host's gitignored `.env`); no host ports, no nanoclaw mount. The demo
+host can stay in sync with `main` via `scripts/sync_demo.sh` (CI-gated,
+rollback on failed health check). See [docs/DEMO.md](docs/DEMO.md).
 
 ## Connect to a real NanoClaw install
 
