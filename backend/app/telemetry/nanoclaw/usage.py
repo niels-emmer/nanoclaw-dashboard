@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -48,6 +49,14 @@ class _FileState:
 
 
 @dataclass
+class _OpenCodeState:
+    agent_id: str
+    last_rowid: int = 0
+    mtime: float = 0.0
+    skipped: bool = False
+
+
+@dataclass
 class _AgentUsage:
     tokens: Dict[str, int] = field(default_factory=lambda: empty_tokens())
     cost: float = 0.0
@@ -65,6 +74,7 @@ class UsageTracker:
         self.pricing = pricing
         self.sessions_root = root / "data" / "v2-sessions"
         self._files: Dict[str, _FileState] = {}
+        self._oc_files: Dict[str, _OpenCodeState] = {}
         self._agents: Dict[str, _AgentUsage] = {}
         self._model_totals: Dict[str, Dict[str, int]] = {}
         self._model_costs: Dict[str, float] = {}
@@ -72,6 +82,7 @@ class UsageTracker:
         self._day_start = _local_day_start_epoch()
         self._last_discover = 0.0
         self._discover()
+        self._discover_opencode()
 
     # ------------------------------------------------------------------ public
 
@@ -82,10 +93,13 @@ class UsageTracker:
         now = time.monotonic()
         if now - self._last_discover >= DISCOVER_INTERVAL_S:
             self._discover()
+            self._discover_opencode()
         else:
             self._stat_new_files()
         for path, state in list(self._files.items()):
             self._ingest_appended(Path(path), state)
+        for path, state in list(self._oc_files.items()):
+            self._poll_opencode(Path(path), state)
 
     def agent_usage(self, agent_id: str) -> dict:
         usage = self._agents.get(agent_id)
@@ -156,6 +170,7 @@ class UsageTracker:
         self._day = time.strftime("%Y-%m-%d")
         self._day_start = _local_day_start_epoch()
         self._files.clear()
+        self._oc_files.clear()
         # keep latest context/model, reset daily counters
         for usage in self._agents.values():
             usage.tokens = empty_tokens()
@@ -167,6 +182,189 @@ class UsageTracker:
         self._model_costs.clear()
         self._last_discover = 0.0
         self._discover()
+        self._discover_opencode()
+
+    # ------------------------------------------------------- OpenCode sessions
+
+    def _iter_opencode_dbs(self):
+        if not self.sessions_root.is_dir():
+            return
+        try:
+            for path in self.sessions_root.glob("*/*/opencode-xdg/opencode/opencode.db"):
+                try:
+                    rel = path.relative_to(self.sessions_root)
+                    agent_id = rel.parts[0]
+                except ValueError:
+                    continue
+                yield agent_id, path
+        except OSError:
+            return
+
+    @staticmethod
+    def _pick_mtime(path: Path) -> float:
+        best = 0.0
+        for candidate in (path, Path(str(path) + "-wal")):
+            try:
+                best = max(best, candidate.stat().st_mtime)
+            except OSError:
+                pass
+        return best
+
+    def _open_oc(self, path: Path) -> Optional[sqlite3.Connection]:
+        try:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
+            conn.execute("PRAGMA query_only=ON")
+            return conn
+        except sqlite3.DatabaseError:
+            return None
+
+    def _max_rowid(self, path: Path) -> int:
+        conn = self._open_oc(path)
+        if conn is None:
+            return 0
+        try:
+            row = conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM message").fetchone()
+            return int(row[0]) if row else 0
+        except sqlite3.DatabaseError:
+            return 0
+        finally:
+            conn.close()
+
+    def _discover_opencode(self) -> None:
+        for agent_id, path in self._iter_opencode_dbs():
+            key = str(path)
+            if key in self._oc_files:
+                continue
+            mtime = self._pick_mtime(path)
+            state = _OpenCodeState(agent_id=agent_id, mtime=mtime)
+            if mtime < self._day_start:
+                state.skipped = True
+                state.last_rowid = self._max_rowid(path)
+                self._oc_files[key] = state
+                continue
+            self._oc_files[key] = state
+            self._sync_opencode(agent_id, path, state, initial=True)
+
+    def _poll_opencode(self, path: Path, state: _OpenCodeState) -> None:
+        mtime = self._pick_mtime(path)
+        if state.skipped:
+            if mtime >= self._day_start:
+                state.skipped = False
+                self._sync_opencode(state.agent_id, path, state, initial=True)
+            return
+        if mtime > state.mtime:
+            self._sync_opencode(state.agent_id, path, state, initial=False)
+
+    def _sync_opencode(self, agent_id: str, path: Path, state: _OpenCodeState, initial: bool) -> None:
+        conn = self._open_oc(path)
+        if conn is None:
+            return
+        day_start_ms = int(self._day_start * 1000)
+        try:
+            max_rowid = int(
+                conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM message").fetchone()[0]
+            )
+            if initial:
+                upper = max_rowid
+                old_streak = 0
+                while upper > 0 and old_streak < 50:
+                    rows = conn.execute(
+                        "SELECT rowid, time_created, data FROM message WHERE rowid <= ? ORDER BY rowid DESC LIMIT 200",
+                        (upper,),
+                    ).fetchall()
+                    if not rows:
+                        break
+                    for rowid, created, data in rows:
+                        if int(created or 0) < day_start_ms:
+                            old_streak += 1
+                            if old_streak >= 50:
+                                break
+                            continue
+                        old_streak = 0
+                        self._handle_opencode_row(agent_id, int(rowid), int(created or 0), data)
+                    upper = int(rows[-1][0]) - 1
+                state.last_rowid = max_rowid
+            else:
+                last = state.last_rowid
+                while True:
+                    rows = conn.execute(
+                        "SELECT rowid, time_created, data FROM message WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT 1000",
+                        (last, max_rowid),
+                    ).fetchall()
+                    if not rows:
+                        break
+                    for rowid, created, data in rows:
+                        last = int(rowid)
+                        if int(created or 0) >= day_start_ms:
+                            self._handle_opencode_row(agent_id, int(rowid), int(created or 0), data)
+                state.last_rowid = max(last, max_rowid)
+            state.mtime = self._pick_mtime(path)
+        except sqlite3.DatabaseError:
+            pass
+        finally:
+            conn.close()
+
+    def _handle_opencode_row(self, agent_id: str, rowid: int, created_ms: int, raw_data: str) -> None:
+        try:
+            entry = json.loads(raw_data)
+        except (json.JSONDecodeError, TypeError):
+            return
+        if not isinstance(entry, dict) or entry.get("role") != "assistant":
+            return
+        tokens = entry.get("tokens")
+        if not isinstance(tokens, dict):
+            return
+        cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+        input_t = int(tokens.get("input") or 0)
+        output_t = int(tokens.get("output") or 0)
+        cache_read = int(cache.get("read") or 0)
+        cache_write = int(cache.get("write") or 0)
+        total = int(tokens.get("total") or 0)
+        if input_t + output_t + cache_read + cache_write <= 0 and total <= 0:
+            return
+        provider = entry.get("providerID") or ""
+        model_id = entry.get("modelID") or "unknown"
+        model = f"{provider}/{model_id}" if provider else str(model_id)
+        msg_id = entry.get("id") or f"row-{rowid}"
+        usage_agent = self._agents.setdefault(agent_id, _AgentUsage())
+        dedupe = f"oc:{msg_id}"
+        if dedupe in usage_agent.seen:
+            return
+        usage_agent.seen.add(dedupe)
+        delta = {
+            "input": input_t,
+            "output": output_t,
+            "cache_read": cache_read,
+            "cache_write": cache_write,
+        }
+        delta["total"] = input_t + output_t + cache_read + cache_write
+        for key in ("input", "output", "cache_read", "cache_write"):
+            usage_agent.tokens[key] = usage_agent.tokens.get(key, 0) + delta[key]
+        usage_agent.tokens["total"] = _sum_tokens(usage_agent.tokens)
+        usage_agent.activity_count += 1
+        model_totals = self._model_totals.setdefault(model, empty_tokens())
+        for key in ("input", "output", "cache_read", "cache_write"):
+            model_totals[key] = model_totals.get(key, 0) + delta[key]
+        model_totals["total"] = _sum_tokens(model_totals)
+        raw_cost = entry.get("cost")
+        if isinstance(raw_cost, (int, float)):
+            cost = float(raw_cost)
+        else:
+            cost = self.pricing.cost(model, delta)
+        if cost is None:
+            usage_agent.cost_complete = False
+        else:
+            usage_agent.cost += cost
+            self._model_costs[model] = self._model_costs.get(model, 0.0) + cost
+        ts = created_ms / 1000.0
+        context_tokens = total if total > 0 else input_t + output_t + cache_read + cache_write
+        if ts >= usage_agent.latest_ts:
+            usage_agent.latest_ts = ts
+            usage_agent.context_tokens = context_tokens
+            usage_agent.model = model
+        elif usage_agent.context_tokens is None:
+            usage_agent.context_tokens = context_tokens
+            usage_agent.model = model
 
     def _iter_jsonl(self):
         if not self.sessions_root.is_dir():

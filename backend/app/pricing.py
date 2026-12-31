@@ -59,19 +59,19 @@ class Pricing:
         self.default_context_limit = int(self.table.get("default_context_limit", 200_000))
         self.unknown_models: set[str] = set()
 
-    def _rate(self, model: Optional[str]) -> Optional[Dict[str, Any]]:
+    def _rate(self, model: Optional[str], record_unknown: bool = True) -> Optional[Dict[str, Any]]:
         if not model:
             return None
         lowered = model.lower()
         for key, rates in self.models.items():
             if key.lower() in lowered:
                 return rates
-        if model not in self.unknown_models:
+        if record_unknown and model not in self.unknown_models:
             self.unknown_models.add(model)
         return None
 
     def context_limit(self, model: Optional[str]) -> int:
-        rates = self._rate(model)
+        rates = self._rate(model, record_unknown=False)
         if rates and rates.get("context_limit"):
             return int(rates["context_limit"])
         return self.default_context_limit

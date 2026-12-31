@@ -11,7 +11,8 @@ with an on-demand Operations view.
 nanoclaw checkout (read-only mount)
   ├─ data/v2.db                     → central reader (groups, configs, sessions, channels, approvals)
   ├─ data/v2-sessions/*/**.db       → session watchers (messages, tool state, acks, deliveries, heartbeat)
-  ├─ data/v2-sessions/*/.claude-shared/projects/**/*.jsonl → incremental usage tracker (tokens/context)
+  ├─ data/v2-sessions/*/*/opencode-xdg/opencode/opencode.db + .../.claude-shared/projects/**/*.jsonl
+  │                                  → incremental usage tracker (tokens/context/cost)
   ├─ logs/nanoclaw.log              → log tailer
   └─ package.json, /proc            → host metrics + version
 
@@ -47,7 +48,7 @@ renders synthetic data and labels the UI “Mock data”.
 | `telemetry/mock.py` | Mock source: `default` and `demo` profiles including topology, usage, approvals, logs, sample messages |
 | `telemetry/nanoclaw/central.py` | Read-only `v2.db` reader with explicit schema probe (`SchemaError` on missing required tables/columns) |
 | `telemetry/nanoclaw/source.py` | Live source: session watchers, topology, alerts, snapshot assembly, REST data |
-| `telemetry/nanoclaw/usage.py` | Incremental JSONL token/context tracker (backfills today from EOF backwards; tails appended bytes; dedupes assistant message ids) |
+| `telemetry/nanoclaw/usage.py` | Incremental usage tracker: OpenCode `opencode.db` (rowid-incremental assistant turns with recorded cost) + Claude-style JSONL (backfill today from EOF backwards, tail appended bytes); dedupes assistant message ids |
 | `telemetry/nanoclaw/logs.py` | Rotation-safe log tailer (ANSI strip, level parse, 300-line ring) |
 | `telemetry/nanoclaw/host.py` | CPU from `/proc/stat` deltas, memory, disk of the nanoclaw mount, uptime, version |
 | `telemetry/nanoclaw/config_files.py` | Allow-listed markdown config tree reader (groups/, container/, root docs; 20 KB cap) |
@@ -58,8 +59,9 @@ renders synthetic data and labels the UI “Mock data”.
 - SQLite is opened read-only (`mode=ro`, `PRAGMA query_only=ON`). Session DBs are only queried when their mtime changes.
 - Required central tables are probed at startup: `agent_groups`, `sessions`, `container_configs`, `messaging_groups`, `messaging_group_agents`, `agent_destinations`; `pending_approvals` is optional.
 - Topology comes from real wiring: `messaging_group_agents` (chat → agent) aggregated per channel type, plus `agent_destinations` where `target_type='agent'` (agent → agent). There is no guessed “orchestrator”; primary agents are those wired to channels.
-- Token/context usage is read from Claude-style session JSONL (`message.usage`) for today only, with pricing from `backend/app/pricing.py` or `NANOCLAW_PRICING_FILE`. Other harnesses show “—”.
-- Alerts: pending approvals, stale heartbeats (>120 s), context ≥85%, recent log errors, source degraded.
+- Token/context usage is read from OpenCode session DBs (`message.data` JSON: `tokens`, `cost`, `modelID`) and Claude-style JSONL (`message.usage`), for today only. Claude-style entries use pricing from `backend/app/pricing.py` or `NANOCLAW_PRICING_FILE`; OpenCode costs are taken directly when recorded. Other harnesses show “—”.
+- Stale-heartbeat alerts were removed: this nanoclaw runtime does not update `.heartbeat` continuously, so alerts instead cover tool runs exceeding their declared timeout / 5 minutes.
+- Alerts: pending approvals, tool runs exceeding timeout or 5 minutes, context ≥85%, recent log errors, source degraded.
 
 ## Frontend (`frontend/src/`)
 

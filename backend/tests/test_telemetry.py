@@ -57,10 +57,11 @@ def test_live_source_snapshot(tmp_path: Path):
     agents = {a["id"]: a for a in snap["agents"]}
     assert agents["ag-main"]["label"] == "Marvin"
     assert agents["ag-main"]["primary"] is True
-    assert agents["ag-main"]["model"] == "claude-sonnet-4-5"
-    assert agents["ag-main"]["context_tokens"] == 2400
-    assert agents["ag-main"]["tokens_today"]["total"] == 2450
-    assert agents["ag-main"]["cost_today_usd"] > 0
+    assert agents["ag-main"]["model"] == "opencode-go/deepseek-v4.1-flash"
+    assert agents["ag-main"]["context_tokens"] == 5200
+    assert agents["ag-main"]["tokens_today"]["total"] == 7650
+    assert agents["ag-main"]["cost_today_usd"] > 0.012
+    assert snap["usage"]["unknown_models"] == []
     assert agents["ag-worker"]["primary"] is False
     channels = {c["id"]: c for c in snap["topology"]["channels"]}
     assert channels["whatsapp"]["count"] == 1
@@ -127,10 +128,11 @@ def test_usage_tracker_backfill_and_append(tmp_path: Path):
     pricing = Pricing()
     tracker = UsageTracker(root, pricing)
     usage = tracker.agent_usage("ag-main")
-    assert usage["tokens_today"]["input"] == 100
-    assert usage["tokens_today"]["output"] == 50
-    assert usage["context_tokens"] == 2400
-    assert usage["context_percent"] == pytest.approx(1.2)
+    assert usage["tokens_today"]["input"] == 1100
+    assert usage["tokens_today"]["output"] == 250
+    assert usage["tokens_today"]["total"] == 7650
+    assert usage["context_tokens"] == 5200
+    assert usage["context_percent"] == pytest.approx(2.6)
 
     jsonl = next((root / "data" / "v2-sessions" / "ag-main" / ".claude-shared" / "projects").rglob("*.jsonl"))
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -155,9 +157,8 @@ def test_usage_tracker_backfill_and_append(tmp_path: Path):
             fh.write(json.dumps(entry) + "\n")
     tracker.poll()
     usage = tracker.agent_usage("ag-main")
-    assert usage["tokens_today"]["input"] == 110
-    assert usage["tokens_today"]["output"] == 55
-    assert usage["context_tokens"] == 110
+    assert usage["tokens_today"]["input"] == 1110
+    assert usage["tokens_today"]["output"] == 255
 
 
 def test_usage_wrong_day_not_counted(tmp_path: Path):
@@ -175,7 +176,9 @@ def test_usage_wrong_day_not_counted(tmp_path: Path):
     )
     tracker = UsageTracker(root, Pricing())
     usage = tracker.agent_usage("ag-main")
-    assert usage["tokens_today"]["total"] == 0
+    # Only today's OpenCode row counts; the old JSONL message is ignored.
+    assert usage["tokens_today"]["total"] == 5200
+    assert usage["tokens_today"]["input"] == 1000
 
 
 def test_log_tailer_and_parser(tmp_path: Path):

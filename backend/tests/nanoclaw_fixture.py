@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -88,6 +89,67 @@ def make_nanoclaw_fixture(root: Path) -> Path:
         }
     ]
     (jsonl_dir / "session.jsonl").write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+
+    # Today's OpenCode-format usage database
+    oc_dir = session_dir / "opencode-xdg" / "opencode"
+    oc_dir.mkdir(parents=True)
+    ocdb = sqlite3.connect(oc_dir / "opencode.db")
+    ocdb.executescript(
+        """
+        CREATE TABLE message (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            time_created INTEGER NOT NULL,
+            time_updated INTEGER NOT NULL,
+            data TEXT NOT NULL
+        );
+        CREATE TABLE session (id TEXT PRIMARY KEY);
+        """
+    )
+    now_ms = int(time.time() * 1000)
+    oc_payload = json.dumps(
+        {
+            "id": "oc-msg-1",
+            "role": "assistant",
+            "providerID": "opencode-go",
+            "modelID": "deepseek-v4.1-flash",
+            "cost": 0.0123,
+            "tokens": {
+                "total": 5200,
+                "input": 1000,
+                "output": 200,
+                "reasoning": 0,
+                "cache": {"read": 4000, "write": 0},
+            },
+            "time": {"created": now_ms},
+        }
+    )
+    ocdb.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        ("oc-msg-1", "ses-1", now_ms, now_ms, oc_payload),
+    )
+    # Older message that must NOT be counted today.
+    ocdb.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        (
+            "oc-old",
+            "ses-1",
+            now_ms - 3 * 86400 * 1000,
+            now_ms - 3 * 86400 * 1000,
+            json.dumps(
+                {
+                    "id": "oc-old",
+                    "role": "assistant",
+                    "providerID": "opencode-go",
+                    "modelID": "deepseek-v4.1-flash",
+                    "cost": 9.0,
+                    "tokens": {"total": 99999, "input": 99999, "output": 0, "cache": {}},
+                }
+            ),
+        ),
+    )
+    ocdb.commit()
+    ocdb.close()
 
     (root / "logs" / "nanoclaw.log").write_text(
         "[10:00:00.000] INFO NanoClaw started\n[10:00:01.000] ERROR something broke\n"

@@ -88,7 +88,7 @@ Clients are read-only; inbound frames are ignored.
 | `topology.edges[]` | `{ source, target }` — agent-to-agent destinations |
 | `usage` | `{ tokens_today, cost_today_usd, cost_complete, peak_context_percent, unknown_models[], pricing_note, by_model[{model, tokens, cost_usd}] }` |
 | `system` | `{ hostname, nanoclaw_version, cpu_percent, memory_used_mb, memory_total_mb, disk_used_gb, disk_total_gb, active_sessions, total_sessions, uptime_seconds }` |
-| `alerts[]` | `{ id, kind, severity: "warning" \| "error", title, detail, agent_id? }` — approvals, stale heartbeats, high context (≥85%), recent log errors, source degraded |
+| `alerts[]` | `{ id, kind, severity: "warning" \| "error", title, detail, agent_id? }` — approvals, tool timeout/long-running tools, high context (≥85%), recent log errors, source degraded |
 
 `state` values: `running | idle | error | spinning_up | unknown`. `liveness` values: `alive | stale | unknown`.
 `agent.primary` marks agents wired to at least one messaging channel (the frontend uses them as the routing-flow root layer).

@@ -284,7 +284,7 @@ function UsagePanel({ snapshot }: { snapshot: DashboardSnapshot }) {
       )}
 
       <p className="text-muted-foreground text-xs">
-        Usage is parsed from Claude-style session JSONL files on the nanoclaw host. Groups using other harnesses show “—”.{' '}
+        Usage is parsed from OpenCode session databases and Claude-style session JSONL files on the nanoclaw host. Groups using other harnesses show “—”.{' '}
         {usage.pricing_note}
       </p>
     </div>

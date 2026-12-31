@@ -589,8 +589,8 @@ class NanoclawSource(TelemetrySource):
         watcher = self._watchers.get(session["id"]) if session else None
         heartbeat = watcher.heartbeat_age_ms() if watcher else None
         liveness = "unknown"
-        if container_status == "running" and heartbeat is not None:
-            liveness = "alive" if heartbeat <= STALE_HEARTBEAT_MS else "stale"
+        if container_status == "running" and heartbeat is not None and heartbeat <= STALE_HEARTBEAT_MS:
+            liveness = "alive"
 
         state = "idle"
         if container_status == "running":
@@ -689,18 +689,32 @@ class NanoclawSource(TelemetrySource):
                 }
             )
         for agent in agents:
-            if agent["state"] == "running" and agent["liveness"] == "stale":
-                age_s = int((agent.get("heartbeat_age_ms") or 0) / 1000)
-                alerts.append(
-                    {
-                        "id": f"stale-{agent['id']}",
-                        "kind": "stale",
-                        "severity": "warning",
-                        "title": f"{agent['label']} heartbeat stale",
-                        "detail": f"No heartbeat for {age_s}s",
-                        "agent_id": agent["id"],
-                    }
-                )
+            tool = agent.get("current_tool")
+            elapsed = agent.get("tool_elapsed_ms")
+            declared = (self._tool_runtime.get(agent["id"]) or {}).get("declared_timeout_ms")
+            if tool and elapsed is not None:
+                if declared and elapsed > int(declared):
+                    alerts.append(
+                        {
+                            "id": f"tool-timeout-{agent['id']}",
+                            "kind": "stuck",
+                            "severity": "error",
+                            "title": f"{agent['label']} {tool} exceeded its timeout",
+                            "detail": f"Running for {int(elapsed / 1000)}s (timeout {int(declared / 1000)}s)",
+                            "agent_id": agent["id"],
+                        }
+                    )
+                elif elapsed > 5 * 60 * 1000:
+                    alerts.append(
+                        {
+                            "id": f"tool-long-{agent['id']}",
+                            "kind": "stuck",
+                            "severity": "warning",
+                            "title": f"{agent['label']} {tool} running for {int(elapsed / 60000)}m",
+                            "detail": "Tool has been running longer than 5 minutes",
+                            "agent_id": agent["id"],
+                        }
+                    )
             pct = agent.get("context_percent")
             if pct is not None and pct >= 85:
                 alerts.append(

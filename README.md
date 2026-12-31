@@ -125,7 +125,7 @@ The backend mounts/reads:
 |---|---|
 | `data/v2.db` | agent groups, container configs, sessions, messaging groups/wirings, agent destinations, pending approvals |
 | `data/v2-sessions/*/*/{inbound,outbound}.db` | messages, tool state, processing acks, delivery failures, heartbeats |
-| `data/v2-sessions/*/.claude-shared/projects/**/*.jsonl` | today's token usage and current context window (Claude-style logs) |
+| `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's token usage, cost and current context window (OpenCode DB + Claude-style JSONL) |
 | `logs/nanoclaw.log` | log tail + recent error alerts |
 | `package.json`, `/proc` | nanoclaw version, CPU, memory, disk, uptime |
 
@@ -140,12 +140,13 @@ and [API.md](API.md).
 
 ### Usage & cost estimate
 
-Token counts come from assistant messages in Claude-style session logs. Context
-% is the latest assistant turn's input + cache tokens against the configured
-context limit. Cost is an **estimate** from `backend/app/pricing.py` (USD per
-million input/output/cache-read/cache-write tokens) and can be overridden with a
-JSON file via `NANOCLAW_PRICING_FILE`. Groups using harnesses without those logs
-show “—”. It is not a bill.
+Token counts come from assistant messages in OpenCode session DBs
+(`opencode.db`) and Claude-style session JSONL files. Context % is the latest
+assistant turn's context tokens against the configured context limit. Cost uses
+OpenCode's recorded cost when present, otherwise it is an **estimate** from
+`backend/app/pricing.py` (USD per million input/output/cache-read/cache-write
+tokens, overridable via `NANOCLAW_PRICING_FILE`). Groups using harnesses without
+those records show “—”. It is not a bill.
 
 ## Backups (host-side CLI)
 
