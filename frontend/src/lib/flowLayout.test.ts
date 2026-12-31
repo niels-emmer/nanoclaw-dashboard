@@ -207,3 +207,159 @@ describe('edge routing geometry', () => {
     }
   })
 })
+
+function centre(node: { y: number; height: number }): number {
+  return node.y + node.height / 2
+}
+
+function expectNoOverlap(layout: ReturnType<typeof computeFlowLayout>): void {
+  for (let i = 0; i < layout.nodes.length; i++) {
+    for (let j = i + 1; j < layout.nodes.length; j++) {
+      const a = layout.nodes[i]
+      const b = layout.nodes[j]
+      const overlapX = a.x < b.x + b.width && b.x < a.x + a.width
+      const overlapY = a.y < b.y + b.height && b.y < a.y + a.height
+      expect(overlapX && overlapY, `${a.id} overlaps ${b.id}`).toBe(false)
+    }
+  }
+}
+
+describe('dynamic agent placement', () => {
+  it('puts a child directly right of its head agent even when the parent layer overflows', () => {
+    const peers = Array.from({ length: 10 }, (_, index) =>
+      makeAgent({
+        id: `ag-peer-${index}`,
+        label: `Peer ${index}`,
+        primary: false,
+        activity_count: 50 - index,
+      }),
+    )
+    const head = makeAgent({ id: 'ag-vibe', label: 'Vibe', primary: false, activity_count: 100 })
+    const child = makeAgent({ id: 'ag-fe', label: 'Frontend', primary: false, activity_count: 5 })
+    const snapshot = makeSnapshot({
+      agents: [makeAgent(), head, ...peers, child],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-vibe' },
+          ...peers.map((peer) => ({ source: 'ag-marvin', target: peer.id })),
+          { source: 'ag-vibe', target: 'ag-fe' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const node = (id: string) => layout.nodes.find((n) => n.id === `agent:${id}`)!
+    const headNode = node('ag-vibe')
+    const childNode = node('ag-fe')
+    // 11 direct children overflow into a second column, but the grandchild still
+    // sits directly right of its own head agent instead of past the overflow.
+    expect(childNode.column).toBe(headNode.column + 1)
+    expect(Math.abs(centre(childNode) - centre(headNode))).toBeLessThan(1)
+    // The stacked agent column keeps a clear vertical gap between cards.
+    const stacked = layout.nodes
+      .filter((n) => n.kind === 'agent' && n.column === headNode.column)
+      .sort((a, b) => a.y - b.y)
+    expect(stacked).toHaveLength(8)
+    for (let index = 1; index < stacked.length; index++) {
+      const gap = stacked[index].y - (stacked[index - 1].y + stacked[index - 1].height)
+      expect(gap).toBeGreaterThanOrEqual(20)
+    }
+    expectNoOverlap(layout)
+  })
+
+  it('centres sibling children vertically around their head agent', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-trip', label: 'Trip Control', primary: false }),
+        makeAgent({ id: 'ag-lg', label: 'Local Guide', primary: false, activity_count: 2 }),
+        makeAgent({ id: 'ag-rs', label: 'Route Scout', primary: false, activity_count: 1 }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-trip' },
+          { source: 'ag-trip', target: 'ag-lg' },
+          { source: 'ag-trip', target: 'ag-rs' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const node = (id: string) => layout.nodes.find((n) => n.id === `agent:${id}`)!
+    const trip = node('ag-trip')
+    const lg = node('ag-lg')
+    const rs = node('ag-rs')
+    expect(lg.column).toBe(trip.column + 1)
+    expect(rs.column).toBe(trip.column + 1)
+    const siblings = [lg, rs].sort((a, b) => centre(a) - centre(b))
+    expect(centre(siblings[0])).toBeLessThan(centre(trip))
+    expect(centre(siblings[1])).toBeGreaterThan(centre(trip))
+    expect(Math.abs(centre(siblings[0]) + centre(siblings[1]) - centre(trip) * 2)).toBeLessThan(0.5)
+    expectNoOverlap(layout)
+  })
+
+  it('uses the nearest free column when the adjacent column is full', () => {
+    const peers = Array.from({ length: 15 }, (_, index) =>
+      makeAgent({ id: `ag-peer-${index}`, label: `Peer ${index}`, primary: false, activity_count: 40 - index }),
+    )
+    const head = makeAgent({ id: 'ag-head', label: 'Head', primary: false, activity_count: 100 })
+    const child = makeAgent({ id: 'ag-child', label: 'Child', primary: false, activity_count: 5 })
+    const snapshot = makeSnapshot({
+      agents: [makeAgent(), head, ...peers, child],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-head' },
+          ...peers.map((peer) => ({ source: 'ag-marvin', target: peer.id })),
+          { source: 'ag-head', target: 'ag-child' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const node = (id: string) => layout.nodes.find((n) => n.id === `agent:${id}`)!
+    const headNode = node('ag-head')
+    const childNode = node('ag-child')
+    // 16 depth-1 children fill two columns; the child still takes the nearest free
+    // column to the right of its head rather than a same/earlier column.
+    expect(childNode.column).toBeGreaterThan(headNode.column)
+    expect(childNode.column).toBe(headNode.column + 2)
+    const edge = layout.edges.find((e) => e.source === 'agent:ag-head' && e.target === 'agent:ag-child')
+    expect(edge?.dashed).toBe(false)
+    expectNoOverlap(layout)
+  })
+
+  it('keeps a tall sibling group inside the canvas band without overlap', () => {
+    const peers = Array.from({ length: 7 }, (_, index) =>
+      makeAgent({ id: `ag-peer-${index}`, label: `Peer ${index}`, primary: false, activity_count: 40 - index }),
+    )
+    const head = makeAgent({ id: 'ag-head', label: 'Head', primary: false, activity_count: 100 })
+    const children = Array.from({ length: 5 }, (_, index) =>
+      makeAgent({ id: `ag-child-${index}`, label: `Child ${index}`, primary: false, activity_count: 5 - index }),
+    )
+    const snapshot = makeSnapshot({
+      agents: [makeAgent(), head, ...peers, ...children],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-head' },
+          ...peers.map((peer) => ({ source: 'ag-marvin', target: peer.id })),
+          ...children.map((child) => ({ source: 'ag-head', target: child.id })),
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const childNodes = layout.nodes
+      .filter((n) => n.id.startsWith('agent:ag-child-'))
+      .sort((a, b) => a.y - b.y)
+    expect(childNodes).toHaveLength(5)
+    expectNoOverlap(layout)
+    for (const node of layout.nodes) {
+      expect(node.y).toBeGreaterThanOrEqual(32)
+      expect(node.y + node.height).toBeLessThanOrEqual(layout.height - 32)
+    }
+    for (let index = 1; index < childNodes.length; index++) {
+      const gap = childNodes[index].y - (childNodes[index - 1].y + childNodes[index - 1].height)
+      expect(gap).toBeGreaterThanOrEqual(20)
+    }
+  })
+})
