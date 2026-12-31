@@ -81,7 +81,7 @@ renders synthetic data and labels the UI “Mock data”.
 2. Primaries = agents marked `primary` (wired to a channel) or wired via `channel.agent_ids`; if none, the highest-degree agent.
 3. BFS depth from primaries; disconnected agents go to the **Unlinked** tray.
 4. Columns: channels → depth 0 (primaries) → depth 1..N. Any column with more than 8 nodes is split across extra columns.
-5. Edge routing: endpoints attach to per-side ports spread across the node edge. Forward edges between adjacent columns are Béziers inside the inter-column gutter; forward edges spanning columns route orthogonally through free horizontal lanes between rows (falling back to an outer lane), and back edges (same/earlier column) run dotted from the source’s right side, around the top/bottom outer lane, into the target’s right side — so lines never hide behind boxes.
+5. Edge routing: endpoints attach to per-side ports spread across the node edge. Adjacent-column edges stay inside the shared gutter as short S-curves (forward solid, backward dotted: source left side → target right side); edges spanning columns route orthogonally through free horizontal gaps between rows (falling back to an outer lane); same-column edges loop out to the left gutter. No path crosses a node rectangle.
 6. Activity pulses: each `ActivityEvent` carries `source_node` / `target_node`; only the matching edge (either direction) is highlighted, tool events pulse the agent node only. HTML nodes sit over an SVG edge layer in the same scaled coordinate space (ResizeObserver).
 
 ### Design system

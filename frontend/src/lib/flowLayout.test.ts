@@ -123,10 +123,12 @@ describe('edge routing geometry', () => {
       const target = nodeById.get(edge.target)!
       const first = pts[0]
       const last = pts[pts.length - 1]
-      expect(Math.abs(first[0] - (source.x + source.width))).toBeLessThan(0.2)
       if (edge.dashed) {
-        expect(Math.abs(last[0] - (target.x + target.width))).toBeLessThan(0.2)
+        expect(Math.abs(first[0] - source.x)).toBeLessThan(0.2)
+        const expectedTargetX = source.column === target.column ? target.x : target.x + target.width
+        expect(Math.abs(last[0] - expectedTargetX)).toBeLessThan(0.2)
       } else {
+        expect(Math.abs(first[0] - (source.x + source.width))).toBeLessThan(0.2)
         expect(Math.abs(last[0] - target.x)).toBeLessThan(0.2)
       }
       const inner = pts.slice(1, -1)
@@ -160,7 +162,48 @@ describe('edge routing geometry', () => {
     expect(forward.dashed).toBe(false)
     expect(back.dashed).toBe(true)
     expect(back.path).not.toEqual(forward.path)
-    const ys = points(back.path).map((p) => p[1])
-    expect(Math.min(...ys) <= 12 || Math.max(...ys) >= layout.height - 12).toBe(true)
+    const backPts = points(back.path)
+    const marvin = layout.nodes.find((n) => n.id === 'agent:ag-marvin')!
+    const child = layout.nodes.find((n) => n.id === 'agent:ag-child')!
+    // Adjacent back edge exits the source's left side and enters the target's right side,
+    // staying inside the empty gutter between the two boxes.
+    expect(backPts[0][0]).toBeCloseTo(child.x, 1)
+    expect(backPts[backPts.length - 1][0]).toBeCloseTo(marvin.x + marvin.width, 1)
+    for (const [x] of backPts) {
+      expect(x).toBeGreaterThanOrEqual(marvin.x + marvin.width - 0.2)
+      expect(x).toBeLessThanOrEqual(child.x + 0.2)
+    }
+    expect(back.path).not.toMatch(/^M .* C .* C /)
+  })
+
+  it('routes multi-column back edges through a free lane rather than through boxes', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-a', label: 'A', primary: false }),
+        makeAgent({ id: 'ag-b', label: 'B', primary: false, activity_count: 1 }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-a' },
+          { source: 'ag-a', target: 'ag-b' },
+          { source: 'ag-b', target: 'ag-marvin' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const back = layout.edges.find((e) => e.source === 'agent:ag-b' && e.target === 'agent:ag-marvin')!
+    expect(back.dashed).toBe(true)
+    const pts = points(back.path)
+    const marvin = layout.nodes.find((n) => n.id === 'agent:ag-marvin')!
+    expect(pts[pts.length - 1][0]).toBeCloseTo(marvin.x + marvin.width, 1)
+    for (const [x, y] of pts.slice(1, -1)) {
+      for (const node of layout.nodes) {
+        const insideX = x > node.x + 1 && x < node.x + node.width - 1
+        const insideY = y > node.y + 1 && y < node.y + node.height - 1
+        expect(insideX && insideY, `back point ${x},${y} inside ${node.id}`).toBe(false)
+      }
+    }
   })
 })

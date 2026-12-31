@@ -209,6 +209,7 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
     if (edgeSeen.has(key)) return
     edgeSeen.add(key)
     const forward = targetNode.column > sourceNode.column
+    const sameColumn = targetNode.column === sourceNode.column
     specs.push({
       id: key,
       source,
@@ -216,8 +217,8 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
       dashed: !forward,
       sourceNode,
       targetNode,
-      sourceSide: 'right',
-      targetSide: forward ? 'left' : 'right',
+      sourceSide: forward ? 'right' : 'left',
+      targetSide: forward ? 'left' : sameColumn ? 'left' : 'right',
     })
   }
   for (const channel of channelNodes) {
@@ -297,11 +298,6 @@ class EdgeGeometry {
     return this.routeForward(spec)
   }
 
-  private rightGutter(column: number): number {
-    if (column < this.gutters.length) return this.gutters[column]
-    return this.colRight[column] + PAD / 2
-  }
-
   private routeForward(spec: EdgeSpec): string {
     const source = spec.sourceNode
     const target = spec.targetNode
@@ -373,16 +369,49 @@ class EdgeGeometry {
   private routeBack(spec: EdgeSpec): string {
     const source = spec.sourceNode
     const target = spec.targetNode
-    const sx = source.x + source.width
     const sy = spec.sourcePortY ?? source.y + source.height / 2
-    const tx = target.x + target.width
     const ty = spec.targetPortY ?? target.y + target.height / 2
-    const sameColumn = source.column === target.column
-    const gOut = this.rightGutter(source.column) + (sameColumn ? 12 : 0)
-    const gIn = this.rightGutter(target.column)
-    const topCost = Math.abs(sy - this.topLane) + Math.abs(ty - this.topLane)
-    const bottomCost = Math.abs(this.bottomLane - sy) + Math.abs(this.bottomLane - ty)
-    const laneY = topCost <= bottomCost ? this.topLane : this.bottomLane
+
+    if (source.column === target.column) {
+      // Same-column edge: loop out to the left gutter and around the nearest outer lane.
+      const sx = source.x
+      const tx = target.x
+      const baseLeft = source.x
+      const gOut = baseLeft - 24
+      const gIn = baseLeft - 12
+      const topCost = Math.abs(sy - this.topLane) + Math.abs(ty - this.topLane)
+      const bottomCost = Math.abs(this.bottomLane - sy) + Math.abs(this.bottomLane - ty)
+      const laneY = topCost <= bottomCost ? this.topLane : this.bottomLane
+      return roundedPolyline(
+        [
+          [sx, sy],
+          [gOut, sy],
+          [gOut, laneY],
+          [gIn, laneY],
+          [gIn, ty],
+          [tx, ty],
+        ],
+        CORNER_RADIUS,
+      )
+    }
+
+    // Back edge: leave from the source's left side and enter the target's right side,
+    // so both endpoints face the empty inter-column gutters.
+    const sx = source.x
+    const tx = target.x + target.width
+    if (target.column === source.column - 1) {
+      // Adjacent columns share the gutter: a short dotted S-curve, fully visible.
+      const midX = (sx + tx) / 2
+      if (Math.abs(sy - ty) < 0.5) {
+        return `M ${round(sx)} ${round(sy)} L ${round(tx)} ${round(ty)}`
+      }
+      return `M ${round(sx)} ${round(sy)} C ${round(midX)} ${round(sy)}, ${round(midX)} ${round(ty)}, ${round(tx)} ${round(ty)}`
+    }
+
+    const gOut = this.gutters[source.column - 1]
+    const gIn = this.gutters[target.column]
+    const desiredY = (sy + ty) / 2
+    const laneY = this.findForwardLane(target.column + 1, source.column - 1, desiredY)
     return roundedPolyline(
       [
         [sx, sy],
