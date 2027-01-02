@@ -26,7 +26,7 @@ backend/app/telemetry/nanoclaw/source.py
 
 frontend (React 19 + Tailwind v4 + shadcn/ui)
   → useDashboardStream (WS + /api/state seed)
-  → DisplayHeader · AttentionBanner · RoutingFlow · ActivityFeed · AgentSheet · NeedsYouDialog · OpsDialog
+  → DisplayHeader · AttentionBanner · RoutingFlow · ActivityFeed · ActiveWork · AgentSheet · NeedsYouDialog · OpsDialog
 ```
 
 Both the live source (`NANOCLAW_ENABLED=true`) and the mock source produce the
@@ -48,7 +48,7 @@ renders synthetic data and labels the UI “Mock data”.
 | `util.py` | Timestamp normalization (naive local → UTC), text summaries, token helpers |
 | `logging.py` | structlog JSON logging to stderr |
 | `telemetry/base.py` | `TelemetrySource` interface + `UnavailableSource` |
-| `telemetry/mock.py` | Mock source: `default` and `demo` profiles including topology, usage, pending decisions, logs, sample messages |
+| `telemetry/mock.py` | Mock source: `default` and `demo` profiles including topology, usage, pending decisions, logs, sample messages; simulates up to 3 concurrent working agents cycling start/stop, tool/phase and `task_title`/`task_excerpt` |
 | `telemetry/nanoclaw/central.py` | Read-only `v2.db` reader with explicit schema probe (`SchemaError` on missing required tables/columns) |
 | `telemetry/nanoclaw/source.py` | Live source: session watchers, topology, alerts, live active-state derivation, snapshot assembly, REST data |
 | `telemetry/nanoclaw/hygiene.py` | Read-only hygiene files: `data/circuit-breaker.json`, `data/upgrade-state.json`, `versions.json`, newest `data/backups/nanoclaw-backup-*`, `logs/nanoclaw.error.log` (size + error lines in last 256 KB), `schema_version`, `groups/*/container.json` for drift |
@@ -81,10 +81,10 @@ renders synthetic data and labels the UI “Mock data”.
 |---|---|---|
 | Foundation | `index.css`, `components/ui/*`, `components.json` | Tailwind v4 + shadcn/ui (new-york) primitives, CSS-variable light/dark tokens, self-hosted Geist fonts |
 | State | `hooks/useDashboardStream.ts`, `hooks/useFetchJson.ts`, `hooks/useTheme.ts`, `hooks/useAliases.ts`, `hooks/useElementSize.ts`, `hooks/useNow.ts`, `lib/uiState.ts` | WS reconnect with `/api/state` seed; theme and activity aliases synced from host state (`GET`/`PATCH /api/ui-state`, polled every 30 s + on focus) with browser `localStorage` (`nanoclaw-theme`, `nanoclaw-aliases`) as cache and client-only fallback; on-demand fetches for ops views |
-| Display | `components/display/DisplayHeader.tsx`, `AttentionBanner.tsx`, `RoutingFlow.tsx`, `ActivityFeed.tsx`, `ActivityDialog.tsx`, `AgentSheet.tsx` | KPI header, conditional attention banner (read-only contextual actions: Open agent / View logs / Details), layered routing flow, filterable live activity (consecutive identical events collapsed with a `(nn)` repeat counter, exact-match aliases applied per summary), activity detail dialog with Add alias / Edit / remove alias, agent drill-down sheet |
+| Display | `components/display/DisplayHeader.tsx`, `AttentionBanner.tsx`, `RoutingFlow.tsx`, `ActivityFeed.tsx`, `ActiveWork.tsx`, `ActivityDialog.tsx`, `AgentSheet.tsx` | KPI header, conditional attention banner (read-only contextual actions: Open agent / View logs / Details), layered routing flow, filterable live activity (consecutive identical events collapsed with a `(nn)` repeat counter, exact-match aliases applied per summary), active-work strip under the feed (one card per working agent: tool/phase, task, elapsed; 180 ms fade-in, 420 ms fade-out then removal, reflow; click opens the agent sheet), activity detail dialog with Add alias / Edit / remove alias, agent drill-down sheet |
 | Operations | `components/ops/OpsDialog.tsx` | Full-screen tabs: Overview, Usage, Configuration browser, Logs, Backup CLI instructions — all read-only |
-| Pure logic | `lib/flowLayout.ts`, `lib/format.ts`, `lib/channels.ts`, `lib/activityMeta.ts`, `lib/activityGroups.ts`, `lib/aliases.ts`, `lib/uiState.ts`, `lib/types.ts`, `lib/config.ts` | Layered routing layout (parent-adjacent columns, barycentric vertical placement, back-edge detection), formatting, icons, consecutive-repeat activity grouping + repeat-count label, alias map parsing + exact-match resolution, host UI-state client/sync store, TS mirror of backend models |
-| Shell | `App.tsx`, `main.tsx`, `components/ErrorBoundary.tsx` | 3-zone wall display: header / banner / 60-40 grid |
+| Pure logic | `lib/flowLayout.ts`, `lib/format.ts`, `lib/channels.ts`, `lib/activityMeta.ts`, `lib/activityGroups.ts`, `lib/activeWork.ts`, `lib/aliases.ts`, `lib/uiState.ts`, `lib/types.ts`, `lib/config.ts` | Layered routing layout (parent-adjacent columns, barycentric vertical placement, back-edge detection), formatting, icons, consecutive-repeat activity grouping + repeat-count label, active-work derivation + tool/phase icon map, alias map parsing + exact-match resolution, host UI-state client/sync store, TS mirror of backend models |
+| Shell | `App.tsx`, `main.tsx`, `components/ErrorBoundary.tsx` | 3-zone wall display: header / banner / 60-40 grid; the right column is an `80/20` grid of ActivityFeed + ActiveWork (`minmax(0,4fr)` / `minmax(12rem,1fr)`) |
 
 ### Routing flow layout
 
@@ -102,7 +102,7 @@ renders synthetic data and labels the UI “Mock data”.
 - Widths ≥ 1024 px are the wallboard: `index.css` pins `html/body/#root` to `height: 100%` with `body { overflow: hidden }`, `App` is a fixed-height flex column and `main` is the 3:2 grid. It never scrolls.
 - Below 1024 px a `@media (max-width: 1023.98px)` rule in `index.css` lifts that lock (`height: auto`, `body { min-height: 100dvh; overflow-y: auto }`) and the same cards stack in one scrollable column.
 - `RoutingFlow` detects the breakpoint (`matchMedia('(max-width: 1023.98px)')`) and draws its canvas at a fixed `0.9` scale with the viewport height set to the scaled layout height and `overflow-x: auto`, so the flow pans horizontally at a legible size instead of shrinking to the 0.35 minimum fit.
-- `ActivityFeed` is capped at `70dvh` on those widths and keeps scrolling inside its `ScrollArea`.
+- `ActivityFeed` is capped at `70dvh` on those widths and keeps scrolling inside its `ScrollArea`; `ActiveWork` stacks beneath it at `h-80` (320 px) and scrolls inside its own `ScrollArea`.
 - `OpsDialog` hides the **Backup** tab (host-side restore instructions) below `lg`, and falls back to the Overview tab if Backup happened to be the selected tab. The same breakpoint is exposed to components by `hooks/useCompactViewport.ts`.
 - ≥ 1024 px takes the unchanged fit-to-box branch (`scale = clamp(width/layout.width, height/layout.height, 0.35 … 1.12)`), so TV rendering is unaffected.
 
@@ -111,7 +111,8 @@ renders synthetic data and labels the UI “Mock data”.
 - Flat surfaces: solid `card` background, 1px border, no gradients/glows.
 - Tokens in `index.css` for light and dark (`oklch`); status colors `success`, `warning`, `destructive`, `info`.
 - Typography: self-hosted Geist Sans + Geist Mono via `@fontsource-variable/*` (no CDN).
-- Accessibility: node buttons have descriptive labels, feed has `role="log"`, dialogs/sheets are Radix-based, animations respect `prefers-reduced-motion`.
+- Accessibility: node buttons have descriptive labels, feed has `role="log"`, dialogs/sheets are Radix-based, animations respect `prefers-reduced-motion` (active-work cards skip the fade and are removed immediately).
+- Active-work cards: 180 ms fade/slide in, 420 ms fade out before removal (the card keeps its grid slot until removed, then the remaining cards reflow); translated into the `work-card-in` / `work-card-out` keyframes in `index.css`.
 
 ## Security & deployment
 

@@ -44,6 +44,24 @@ def test_mock_source_snapshot_and_stream():
     assert snap["agents"][0]["scheduled_pending"] + 2 >= 2
 
 
+def test_mock_source_runs_concurrent_tasks():
+    source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
+    peak = 0
+    snap = source.snapshot()
+    for _ in range(30):
+        source._advance()
+        snap = source.snapshot()
+        active = [a for a in snap["agents"] if a["active"]]
+        assert 1 <= len(active) <= 3
+        for agent in active:
+            assert agent["phase"] in ("tool", "thinking", "responding")
+            assert agent["task_title"]
+        peak = max(peak, len(active))
+    assert peak >= 2
+    idle = [a for a in snap["agents"] if not a["active"]]
+    assert all(a["task_title"] is None for a in idle)
+
+
 @pytest.mark.asyncio
 async def test_mock_source_emits_activity_and_snapshot():
     source = MockSource(Settings(mock_profile="default", poll_interval_ms=200))

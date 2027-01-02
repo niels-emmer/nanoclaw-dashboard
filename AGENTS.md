@@ -49,10 +49,10 @@ nanoclaw-dashboard/
 ├── backend/tests/            # pytest: routes, WS, fixture-based live source, schema guard, backup
 ├── frontend/src/
 │   ├── components/ui/        # shadcn/ui primitives (button, card, badge, tabs, sheet, dialog, ...)
-│   ├── components/display/   # DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, ActivityDialog, AgentSheet
+│   ├── components/display/   # DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, ActiveWork, ActivityDialog, AgentSheet
 │   ├── components/ops/       # OpsDialog (Overview, Usage, Configuration, Logs, Backup)
 │   ├── hooks/                # useDashboardStream, useTheme, useAliases, useFetchJson, useElementSize, useNow
-│   ├── lib/                  # flowLayout, types, format, channels, activityMeta, aliases, config, utils
+│   ├── lib/                  # flowLayout, activeWork, types, format, channels, activityMeta, aliases, config, utils
 │   ├── App.tsx / main.tsx / index.css  # shell + Tailwind v4 tokens (light/dark)
 │   └── test/                 # setup + fixtures
 ├── docs/                     # ARCHITECTURE, BACKUP, DEMO, decision-log, threat-models, screenshots
@@ -108,13 +108,16 @@ nanoclaw-dashboard/
 - **shadcn/ui + Tailwind v4** blocks (`components/ui/*`); keep new UI built from
   these primitives, self-hosted Geist fonts (no CDN), lucide icons.
 - **Display mode**: KPI header, conditional attention banner, ~60% RoutingFlow
-  (layered channels → primaries → agents, unlinked tray), ~40% ActivityFeed.
+  (layered channels → primaries → agents, unlinked tray), ~40% right column
+  (ActivityFeed with ActiveWork underneath at ~20% of the column height,
+  min 12rem so one card row fits).
   No separate roster strip; agent nodes carry state/tool/context.
 - Legible at TV distance: base 14–16 px, KPI numbers large, labels ≥11 px;
   verify light/dark at 1920×1080 and 1280×720.
 - **Below 1024 px (`lg`)** the wallboard becomes a scrollable single column:
   page scroll enabled, RoutingFlow at a fixed 0.9 scale that pans horizontally
-  (never shrunk below legibility), ActivityFeed capped at `70dvh`, and the
+  (never shrunk below legibility), ActivityFeed capped at `70dvh`, ActiveWork
+  stacked under it at `h-80`, and the
   Operations dialog hides its Backup tab (`hooks/useCompactViewport.ts`). Keep every
   mobile rule gated below `lg` so the TV layout (≥ 1024 px) is unchanged; a
   change to the desktop fit-to-box scale affects TVs and must be deliberate.

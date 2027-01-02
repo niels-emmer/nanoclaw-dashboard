@@ -30,8 +30,8 @@ NanoClaw has no general HTTP API, so this dashboard reads a NanoClaw checkout
 directly and **read-only** — its SQLite databases, session logs, OpenCode
 usage database and `logs/nanoclaw.log` — and turns them into one glanceable
 screen: a KPI header, a layered routing flow (channels → primary agents →
-agent-to-agent links), a filterable live activity feed, agent drill-down and
-an on-demand Operations view. Mock mode is clearly labelled; a failing live
+agent-to-agent links), a filterable live activity feed with an active-work
+strip underneath, agent drill-down and an on-demand Operations view. Mock mode is clearly labelled; a failing live
 source shows an explicit error and never silently falls back to fake data.
 The HTTP surface is GET-only and the backup tools are host-side.
 
@@ -54,6 +54,13 @@ The HTTP surface is GET-only and the backup tools are host-side.
   flow and a banner alert when it is not the local CLI), roles/users and
   memberships. Operations → **Access** lists sender policies per channel and
   every unknown sender; the Overview shows an Exposure card.
+- **Active work** — a compact strip under the live activity feed with one card
+  per currently working agent: agent tile and name, tool icon/name (or
+  Thinking / Responding), task title and excerpt, and tool elapsed time. Cards
+  appear left-to-right, top-to-bottom, fade in quickly, fade out slower when
+  the task ends (the rest reflow), and open the agent sheet on click. On the
+  wallboard the strip takes roughly the bottom 20% of the right-hand column
+  (never shorter than one card row); below `lg` it stacks under the feed.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
   filterable by All / Messages / Tools / Alerts. Consecutive identical messages
   collapse into one row with a `(nn)` repeat counter (a different message breaks
