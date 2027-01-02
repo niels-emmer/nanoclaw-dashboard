@@ -580,7 +580,8 @@ export function pairKey(a: string, b: string): string {
  * outside this helper's contract and is returned unchanged.
  */
 export function reversePath(d: string): string {
-  const tokens = d.trim().split(/\s+/).filter(Boolean)
+  // Commas are legal separators in path data (the cubic routes emit "x y, x y").
+  const tokens = d.replace(/,/g, ' ').trim().split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return ''
   const segments: Array<{ command: string; points: Point[] }> = []
   let index = 0

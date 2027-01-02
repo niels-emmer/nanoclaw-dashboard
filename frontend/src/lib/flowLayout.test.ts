@@ -304,6 +304,45 @@ describe('reversePath', () => {
     const path = 'M 10 20 L 40 20 Q 50 20 50 30 L 50 80'
     expect(reversePath(reversePath(path))).toBe(path)
   })
+
+  it('accepts comma-separated cubic route data', () => {
+    // router cubic output uses "x y, x y, x y"
+    expect(reversePath('M 458 393.7 C 487 393.7, 487 157.3, 516 157.3')).toBe(
+      'M 516 157.3 C 487 157.3 487 393.7 458 393.7',
+    )
+    expect(reversePath(reversePath('M 458 393.7 C 487 393.7, 487 157.3, 516 157.3'))).toBe(
+      'M 458 393.7 C 487 393.7 487 157.3 516 157.3',
+    )
+  })
+
+  it('produces finite coordinates for every routed edge', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-a', label: 'A', primary: false }),
+        makeAgent({ id: 'ag-b', label: 'B', primary: false, activity_count: 3 }),
+        makeAgent({ id: 'ag-c', label: 'C', primary: false, activity_count: 1 }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-a' },
+          { source: 'ag-marvin', target: 'ag-b' },
+          { source: 'ag-marvin', target: 'ag-c' },
+          { source: 'ag-a', target: 'ag-b' },
+          { source: 'ag-b', target: 'ag-a' },
+          { source: 'ag-b', target: 'ag-c' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    expect(layout.edges.length).toBeGreaterThan(0)
+    for (const edge of layout.edges) {
+      expect(edge.path, edge.id).not.toMatch(/NaN/)
+      expect(edge.reversePath, edge.id).not.toMatch(/NaN/)
+      expect(edge.reversePath.startsWith('M '), edge.id).toBe(true)
+    }
+  })
 })
 
 function centre(node: { y: number; height: number }): number {

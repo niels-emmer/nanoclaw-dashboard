@@ -148,6 +148,7 @@ describe('RoutingFlow message flow', () => {
     const guide = dot.querySelector('path')!.getAttribute('d')
     expect(guide).not.toBe(edge.getAttribute('d'))
     expect(guide).toBe(reversePath(edge.getAttribute('d')!))
+    expect(guide).not.toMatch(/NaN/)
   })
 
   it('draws every connection as one plain dotted line with no arrowheads', () => {

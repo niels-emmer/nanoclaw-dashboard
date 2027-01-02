@@ -22,7 +22,10 @@ const DOT_HOLD_MS = 1000
 const DOT_FADE_MS = 300
 const DOT_FADE_IN_MS = 150
 const DOT_LIFETIME_MS = DOT_TRAVEL_MS + DOT_HOLD_MS + DOT_FADE_MS
-const DOT_STALE_MS = DOT_LIFETIME_MS + 1500
+// The WebSocket replays its buffered feed on connect; an event older than this
+// when its dot mounts is backlog, not something happening now. Live events can
+// lag a few seconds behind the watcher, so keep a generous margin.
+const DOT_STALE_MS = DOT_LIFETIME_MS + 8000
 
 interface FlowDotSpec {
   key: string

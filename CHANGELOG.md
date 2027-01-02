@@ -24,6 +24,17 @@
 
 ### Fixed
 
+- **Message dots for reverse-direction messages** — `reversePath()` split path
+  data on whitespace only, so the cubic routes the router emits (`M x y C x y,
+  x y, x y`) kept their trailing commas and yielded `NaN` coordinates. Any
+  message travelling against the connection's stored direction (an agent
+  answering Marvin or another agent, an agent's reply out to a channel) got an
+  invalid guide path, its dot stuck at the start point and invisible, and the
+  console logged `<path> attribute d: Expected number`. Commas are now
+  normalised before parsing, so every edge has a valid reverse path, and the
+  dot's staleness margin is 10 s (skips the WebSocket's connect backlog while
+  tolerating a few seconds of watcher lag). Tests assert finite coordinates for
+  every routed edge.
 - **Repeat counter in the Messages/Tools/Alerts tabs** — activity repeats are now
   grouped *after* the tab filter instead of over the whole stream, so a repeating
   message (e.g. the per-minute ProtonMail new-mail check) collapses into one
