@@ -217,7 +217,8 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
   in browser `localStorage` (`nanoclaw-aliases`, `nanoclaw-theme`). No NanoClaw
   data is written and there is no telemetry schema change.
 - **Operations**: use the **Operations** button in the header for read-only
-  Overview, Usage, Configuration, Logs and Backup tabs.
+  Overview, Usage, Configuration, Logs and Backup tabs (the Backup tab is
+  hidden on the compact layout below 1024 px).
 - **Query the API**:
 
 ```bash

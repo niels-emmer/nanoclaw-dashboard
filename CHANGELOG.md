@@ -44,6 +44,13 @@
 
 ### Fixed
 
+- **Operations Backup tab hidden on mobile** — below the `lg` breakpoint
+  (1024 px) the Operations dialog no longer shows the **Backup** tab (host-side
+  restore instructions); if Backup was the active tab it falls back to
+  Overview. Desktop/TV Operations is unchanged. The compact breakpoint check is
+  now a shared `useCompactViewport` hook (also used by `RoutingFlow`). See
+  ADR 0041.
+
 - **Phone / narrow viewport: the page scrolls and the routing flow renders** —
   below the `lg` breakpoint (1024 px) the `html/body/#root` height lock and
   `body { overflow: hidden }` are lifted so the page scrolls as a single column

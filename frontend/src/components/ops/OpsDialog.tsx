@@ -10,6 +10,7 @@ import { Separator } from '@/components/ui/separator'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useFetchJson } from '@/hooks/useFetchJson'
+import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { formatCost, formatDuration, formatPercent, formatTokens } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ConfigFileContent, ConfigGroup, DashboardSnapshot, LogLine } from '@/lib/types'
@@ -480,22 +481,30 @@ bash restore.sh import     # or: restore (full-system backups)`
 }
 
 export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Props) {
+  const compact = useCompactViewport()
+  // Backup instructions are a host-side desktop task; hidden on the compact
+  // (below lg) layout, falling back to the overview tab if it was selected.
+  const backupHidden = compact && tab === 'backup'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[92vh] max-w-[min(1500px,96vw)] flex-col gap-3 sm:max-w-[min(1500px,96vw)]">
         <DialogHeader className="pr-8">
           <DialogTitle>Operations</DialogTitle>
           <DialogDescription>
-            Instance health, usage, configuration, logs and backup instructions. Everything here is read-only.
+            Instance health, usage, configuration{compact ? '' : ', backup instructions'} and logs. Everything here is read-only.
           </DialogDescription>
         </DialogHeader>
-        <Tabs value={tab} onValueChange={onTabChange} className="flex min-h-0 flex-1 flex-col">
+        <Tabs
+          value={backupHidden ? 'overview' : tab}
+          onValueChange={onTabChange}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <TabsList className="w-fit shrink-0">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
             <TabsTrigger value="config">Configuration</TabsTrigger>
             <TabsTrigger value="logs">Logs</TabsTrigger>
-            <TabsTrigger value="backup">Backup</TabsTrigger>
+            {!compact && <TabsTrigger value="backup">Backup</TabsTrigger>}
           </TabsList>
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <TabsContent value="overview" className="mt-1">
@@ -510,9 +519,11 @@ export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Pr
             <TabsContent value="logs" className="mt-1">
               <LogsPanel />
             </TabsContent>
-            <TabsContent value="backup" className="mt-1">
-              <BackupPanel />
-            </TabsContent>
+            {!compact && (
+              <TabsContent value="backup" className="mt-1">
+                <BackupPanel />
+              </TabsContent>
+            )}
           </div>
         </Tabs>
       </DialogContent>
