@@ -16,6 +16,13 @@
 
 ### Changed
 
+- **README + screenshots refresh** — new 1920×1080 dark/light screenshots and
+  social preview taken from the public demo showing the Active work panel,
+  uniform borders, live excerpts and the dismissible banner; corrected the
+  "GET-only / no write routes" claims to document `PATCH /api/ui-state` and the
+  dashboard-owned state file (with the ui-state threat model), and refreshed
+  the feature/Operations/testing/coverage/repo-structure sections plus
+  `frontend/README.md`.
 - **Live work excerpt** — `AgentSnapshot.task_excerpt` (and the Active work
   card's main line + AgentSheet) now tracks what the agent is actually doing:
   the newest assistant part in the OpenCode DB — a credential-redacted tool

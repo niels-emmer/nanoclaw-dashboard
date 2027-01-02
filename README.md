@@ -31,9 +31,12 @@ directly and **read-only** — its SQLite databases, session logs, OpenCode
 usage database and `logs/nanoclaw.log` — and turns them into one glanceable
 screen: a KPI header, a layered routing flow (channels → primary agents →
 agent-to-agent links), a filterable live activity feed with an active-work
-strip underneath, agent drill-down and an on-demand Operations view. Mock mode is clearly labelled; a failing live
-source shows an explicit error and never silently falls back to fake data.
-The HTTP surface is GET-only and the backup tools are host-side.
+strip underneath, agent drill-down and an on-demand Operations view. Mock
+mode is clearly labelled; a failing live source shows an explicit error and
+never silently falls back to fake data. Telemetry is read-only (GET +
+WebSocket); the single write route stores the dashboard's own UI state
+(activity aliases, theme, dismissed notices) in a dashboard-owned file —
+never NanoClaw data — and the backup tools are host-side.
 
 ## Features
 
@@ -44,11 +47,11 @@ The HTTP surface is GET-only and the backup tools are host-side.
 - **KPI header + attention banner** — working agents, peak context, tokens and
   estimated cost today, host CPU/memory, a Decisions counter for everything
   waiting on a human (approvals, questions, new channel/sender requests),
-  tool timeouts, context pressure and log errors. The banner keeps the
-  dashboard read-only: pending-decision alerts open the **Needs you** dialog
-  (title, choices, age, expiry, source, agent), agent alerts open the agent
-  sheet, log alerts open Operations → Logs, and Details opens the Operations
-  overview. Each notice has a **dismiss** (×) button that removes it from the
+  tool timeouts, context pressure and log errors. Banner actions stay
+  read-only: pending-decision alerts open the **Needs you** dialog (title,
+  choices, age, expiry, source, agent), agent alerts open the agent sheet, log
+  alerts open Operations → Logs, and Details opens the Operations overview.
+  Each notice has a **dismiss** (×) button that removes it from the
   banner on every screen pointed at this backend (stored host-side); dismissed
   notices stay listed under Operations → Overview → Alerts with a **dismissed**
   badge and a **Restore** button.
@@ -85,17 +88,18 @@ The HTTP surface is GET-only and the backup tools are host-side.
   retry counts in the agent sheet, a header wake chip when the next wake is
   within the hour, and an attachment count on activity rows.
 - **Agent drill-down** — click any agent for state, session, model, skills,
-  token/context usage, **what it is working on** (session title + latest text
-  live work excerpt, compaction state), memory size, recent messages, per-agent container
-  log tail and the latest tool output.
+  token/context usage, **what it is working on** (session title + live work
+  excerpt, compaction state), memory size, recent messages, per-agent
+  container log tail and the latest tool output.
 - **Operations view** — read-only tabs for Overview (host, sessions, channels,
-  agents), Usage (per-agent and per-model), Configuration markdown browser,
+  agents, alerts, hygiene, delivery), Access (sender policies, unknown
+  senders), Usage (per-agent and per-model), Configuration markdown browser,
   Logs tail and backup CLI instructions.
 - **Token, context and cost usage** — incremental reader for OpenCode session
   databases and Claude-style JSONL, with recorded costs or an editable pricing
   estimate. Never presented as a bill.
 - **Flat light + dark theme** — Tailwind CSS v4, shadcn/ui primitives,
-  self-hosted Geist fonts; no CDN.
+  uniform 1px state-colour card borders, self-hosted Geist fonts; no CDN.
 - **Docker + public demo mode** — mock `default`/`demo` profiles, a
   proxy-only demo compose override and a CI-gated sync script.
 
@@ -253,8 +257,8 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
   (`nanoclaw-aliases`, `nanoclaw-theme`, `nanoclaw-dismissed-alerts`). No
   NanoClaw data is written and there is no telemetry schema change.
 - **Operations**: use the **Operations** button in the header for read-only
-  Overview, Usage, Configuration, Logs and Backup tabs (the Backup tab is
-  hidden on the compact layout below 1024 px).
+  Overview, Access, Usage, Configuration, Logs and Backup tabs (the Backup tab
+  is hidden on the compact layout below 1024 px).
 - **Query the API**:
 
 ```bash
@@ -284,7 +288,7 @@ NANOCLAW_ROOT=/absolute/path/to/nanoclaw        # when running backend directly
 | `data/v2.db` | agent groups, container configs (incl. effort, MCP server **names**, mount paths), sessions, messaging groups/wirings (incl. `unknown_sender_policy`), agent destinations, every human-blocking queue (pending approvals, questions, channel/sender approvals), unknown senders, roles/users/memberships |
 | `data/v2-sessions/*/*/opencode-xdg/ssh-mcp/audit.log` | ssh-mcp command audit: allow/deny counts today plus the last command (credential patterns redacted) |
 | `data/v2-sessions/*/*/{inbound,outbound}.db` | messages, processing claims, tool state, delivery failures, heartbeats |
-| `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's tokens/cost/context window and live turn state (running tool, thinking/responding) |
+| `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's tokens/cost/context window, live turn state (running tool, thinking/responding) and the work excerpt (newest assistant tool input / text / reasoning) |
 | `logs/nanoclaw.log` | log tail and recent error alerts |
 | `logs/groups/<folder>/container.log*` | per-agent container log tail (AgentSheet) |
 | `.../opencode-xdg/opencode/tool-output/*` | latest tool output excerpt per agent (AgentSheet) |
@@ -331,14 +335,21 @@ interactive prompt. See [docs/BACKUP.md](docs/BACKUP.md).
 
 - Trusted-LAN / VPN only, no authentication: the stream exposes agent messages,
   config markdown and log lines to anyone who can reach the port.
-- Read-only API: no POST/PUT/PATCH/DELETE routes; no writable mounts in Compose.
+- Read-only NanoClaw access: telemetry is GET + WebSocket only. The single
+  write route is `PATCH /api/ui-state`, which stores the dashboard's own UI
+  preferences (activity aliases, theme, dismissed banner notices) in
+  `NANOCLAW_STATE_FILE` (Compose mounts `./state` at `/data`); it is
+  origin-checked, JSON-only, size-limited, and never touches the NanoClaw
+  mount. The public demo disables the state file, so the route returns 503 and
+  UI preferences stay in browser `localStorage`.
 - Origin validation allows loopback / private-LAN origins only (or the explicit
   `NANOCLAW_ALLOWED_ORIGINS` allowlist); public hostnames are rejected even when
   `Origin` matches `Host`, which blocks DNS-rebinding pages.
 - No secrets are built into the frontend bundle; the shipped nginx config uses
   a self-only CSP (no CDN).
-- See [SECURITY.md](SECURITY.md) and
-  [docs/threat-models/2026-12-31.md](docs/threat-models/2026-12-31.md).
+- See [SECURITY.md](SECURITY.md),
+  [docs/threat-models/2026-12-31.md](docs/threat-models/2026-12-31.md) and
+  [docs/threat-models/2027-01-02-ui-state.md](docs/threat-models/2027-01-02-ui-state.md).
 
 ## Repository structure
 
@@ -353,10 +364,10 @@ nanoclaw-dashboard/
 ├── frontend/
 │   ├── src/
 │   │   ├── components/ui/    # shadcn/ui primitives
-│   │   ├── components/display/ # header, banner, routing flow, feed, agent sheet
+│   │   ├── components/display/ # header, banner, routing flow, feed, active work, dialogs, sheet
 │   │   ├── components/ops/   # Operations dialog
-│   │   ├── hooks/            # WS stream, theme, fetch, layout helpers
-│   │   └── lib/              # flow routing, types, formatting
+│   │   ├── hooks/            # WS stream, theme, aliases, dismissed notices, fetch, layout
+│   │   └── lib/              # flow routing, active-work items, aliases, types, formatting
 │   ├── nginx.conf            # static SPA + /ws + /api proxy + CSP
 │   └── package.json
 ├── docs/                     # ARCHITECTURE, DEMO, BACKUP, ADRs, threat models, screenshots
@@ -393,12 +404,16 @@ cd frontend && npm run lint && npm run build && npm test
 bash scripts/check-readme.sh
 ```
 
-- **Backend** covers routes/origin rules, WebSocket frames, mock and
-  fixture-backed live sources, schema guard, usage readers, log tailer, pricing
-  and the backup library/CLI.
+- **Backend** covers routes/origin rules, WebSocket frames, the UI-state store
+  (aliases, theme, dismissed notices), mock (incl. concurrent working agents)
+  and fixture-backed live sources, schema guard, the live OpenCode turn-state
+  and work-excerpt reader, usage readers, log tailer, pricing and the backup
+  library/CLI.
 - **Frontend** covers the flow layout/routing geometry, active-edge
-  highlighting, activity filters and aliases (hook, substitution, dialog
-  editor), header, attention banner and theme hook.
+  highlighting, active-work cards (derivation, fade/reflow), activity filters
+  and aliases (hook, substitution, dialog editor), dismissed banner notices
+  (banner dismiss, Operations restore, host sync), header, attention banner
+  and theme hook.
 - **CI** (`.github/workflows/ci.yml`) runs backend tests, frontend lint/build/
   tests and the README check on every push and PR; the Security workflow runs
   `pip-audit`, `npm audit --audit-level=high` and TruffleHog secret scanning.
@@ -443,7 +458,8 @@ bash scripts/check-readme.sh
 | [docs/DEMO.md](docs/DEMO.md) | Self-contained demo deployment + sync workflow |
 | [docs/BACKUP.md](docs/BACKUP.md) | Host-side backup/restore CLI |
 | [docs/decision-log.md](docs/decision-log.md) | Architecture Decision Records |
-| [docs/threat-models/2026-12-31.md](docs/threat-models/2026-12-31.md) | Current STRIDE analysis |
+| [docs/threat-models/2026-12-31.md](docs/threat-models/2026-12-31.md) | STRIDE analysis of the read-only dashboard surface |
+| [docs/threat-models/2027-01-02-ui-state.md](docs/threat-models/2027-01-02-ui-state.md) | Host-level UI state (`PATCH /api/ui-state`) threat model |
 | [frontend/README.md](frontend/README.md) | Frontend-specific notes |
 | [SECURITY.md](SECURITY.md) | Reporting and security controls |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Dependency ledger |
