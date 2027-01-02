@@ -1,32 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useElementSize } from '@/hooks/useElementSize'
+import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { channelIcon } from '@/lib/channels'
 import { cn } from '@/lib/utils'
 import { computeFlowLayout, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
 import { formatDuration, formatPercent, formatShortModel } from '@/lib/format'
 import type { ActivityEvent, AgentSnapshot, DashboardSnapshot } from '@/lib/types'
 
-// Below the lg breakpoint (1024px) the wallboard becomes a scrolling column and
-// the flow is drawn at a legible fixed scale that can be panned horizontally.
-const COMPACT_QUERY = '(max-width: 1023.98px)'
+// In compact mode the flow is drawn at a legible fixed scale that pans.
 const COMPACT_SCALE = 0.9
-
-function useCompactViewport() {
-  const [compact, setCompact] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches,
-  )
-  useEffect(() => {
-    const media = window.matchMedia(COMPACT_QUERY)
-    const update = () => setCompact(media.matches)
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-  return compact
-}
 
 interface Props {
   snapshot: DashboardSnapshot

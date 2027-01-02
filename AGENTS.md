@@ -114,7 +114,8 @@ nanoclaw-dashboard/
   verify light/dark at 1920×1080 and 1280×720.
 - **Below 1024 px (`lg`)** the wallboard becomes a scrollable single column:
   page scroll enabled, RoutingFlow at a fixed 0.9 scale that pans horizontally
-  (never shrunk below legibility), ActivityFeed capped at `70dvh`. Keep every
+  (never shrunk below legibility), ActivityFeed capped at `70dvh`, and the
+  Operations dialog hides its Backup tab (`hooks/useCompactViewport.ts`). Keep every
   mobile rule gated below `lg` so the TV layout (≥ 1024 px) is unchanged; a
   change to the desktop fit-to-box scale affects TVs and must be deliberate.
 - Meaningful motion only (activity rings, pulsing edges); respect

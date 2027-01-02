@@ -94,6 +94,7 @@ renders synthetic data and labels the UI “Mock data”.
 - Below 1024 px a `@media (max-width: 1023.98px)` rule in `index.css` lifts that lock (`height: auto`, `body { min-height: 100dvh; overflow-y: auto }`) and the same cards stack in one scrollable column.
 - `RoutingFlow` detects the breakpoint (`matchMedia('(max-width: 1023.98px)')`) and draws its canvas at a fixed `0.9` scale with the viewport height set to the scaled layout height and `overflow-x: auto`, so the flow pans horizontally at a legible size instead of shrinking to the 0.35 minimum fit.
 - `ActivityFeed` is capped at `70dvh` on those widths and keeps scrolling inside its `ScrollArea`.
+- `OpsDialog` hides the **Backup** tab (host-side restore instructions) below `lg`, and falls back to the Overview tab if Backup happened to be the selected tab. The same breakpoint is exposed to components by `hooks/useCompactViewport.ts`.
 - ≥ 1024 px takes the unchanged fit-to-box branch (`scale = clamp(width/layout.width, height/layout.height, 0.35 … 1.12)`), so TV rendering is unaffected.
 
 ### Design system
