@@ -66,6 +66,9 @@ def _idle_status() -> Dict[str, Any]:
         "running_tool": False,
         "updated_ms": 0,
         "session_id": None,
+        "task_title": None,
+        "excerpt": None,
+        "compacting": False,
     }
 
 
@@ -166,12 +169,13 @@ class OpenCodeStatusReader:
             return
         try:
             session_row = conn.execute(
-                "SELECT id, time_updated FROM session ORDER BY time_updated DESC LIMIT 1"
+                "SELECT id, title, time_updated FROM session ORDER BY time_updated DESC LIMIT 1"
             ).fetchone()
             if session_row is None:
                 state["status"] = _idle_status()
                 return
             session_id = session_row["id"]
+            session_title = (session_row["title"] or "").strip() or None
             try:
                 session_updated = int(session_row["time_updated"] or 0)
             except (TypeError, ValueError):
@@ -266,6 +270,18 @@ class OpenCodeStatusReader:
             while len(seen) > MAX_SEEN_PARTS:
                 seen.pop(next(iter(seen)))
 
+            excerpt: Optional[str] = None
+            compacting = False
+            for part in parts:
+                if part["message_id"] != latest_message_id:
+                    continue
+                if part["type"] == "compaction":
+                    compacting = True
+                if part["type"] == "text" and excerpt is None:
+                    raw_text = part["data"].get("text")
+                    if isinstance(raw_text, str) and raw_text.strip():
+                        excerpt = " ".join(raw_text.split())[:140]
+
             status_payload: Dict[str, Any] = {
                 "phase": None,
                 "tool": None,
@@ -273,6 +289,9 @@ class OpenCodeStatusReader:
                 "running_tool": False,
                 "updated_ms": session_updated,
                 "session_id": session_id,
+                "task_title": session_title,
+                "excerpt": excerpt,
+                "compacting": compacting,
             }
             if running_tool is not None:
                 status_payload.update(

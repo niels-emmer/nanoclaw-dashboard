@@ -87,6 +87,16 @@ def make_nanoclaw_fixture(root: Path) -> Path:
     odb.commit()
     odb.close()
     (session_dir / ".heartbeat").write_text("")
+    (session_dir / "opencode-xdg" / "opencode" / "tool-output").mkdir(parents=True, exist_ok=True)
+    (session_dir / "opencode-xdg" / "opencode" / "tool-output" / "tool_demo1").write_text(
+        "$ ls -la\n total 24\n drwxr-xr-x agent agent"
+    )
+    (root / "groups" / "main" / "memory").mkdir(parents=True, exist_ok=True)
+    (root / "groups" / "main" / "memory" / "note.md").write_text("# Memory\n- remember this\n")
+    (root / "logs" / "groups" / "main").mkdir(parents=True, exist_ok=True)
+    (root / "logs" / "groups" / "main" / "container.log").write_text(
+        "[09:55:00.000] INFO container started\n[09:55:05.000] INFO tool Bash\n"
+    )
 
     # Today's usage JSONL for ag-main (timestamp today UTC)
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -112,7 +122,7 @@ def make_nanoclaw_fixture(root: Path) -> Path:
 
     # Today's OpenCode-format usage database
     oc_dir = session_dir / "opencode-xdg" / "opencode"
-    oc_dir.mkdir(parents=True)
+    oc_dir.mkdir(parents=True, exist_ok=True)
     ocdb = sqlite3.connect(oc_dir / "opencode.db")
     ocdb.executescript(
         """
@@ -123,7 +133,7 @@ def make_nanoclaw_fixture(root: Path) -> Path:
             time_updated INTEGER NOT NULL,
             data TEXT NOT NULL
         );
-        CREATE TABLE session (id TEXT PRIMARY KEY, time_updated INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
         """
     )
@@ -149,7 +159,7 @@ def make_nanoclaw_fixture(root: Path) -> Path:
         "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
         ("oc-msg-1", "ses-1", now_ms, now_ms, oc_payload),
     )
-    ocdb.execute("INSERT INTO session VALUES (?, ?)", ("ses-1", now_ms))
+    ocdb.execute("INSERT INTO session VALUES (?, ?, ?)", ("ses-1", "Fix the release workflow", now_ms))
     ocdb.execute(
         "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
         (
@@ -165,6 +175,17 @@ def make_nanoclaw_fixture(root: Path) -> Path:
                     "state": {"status": "running", "time": {"start": now_ms}},
                 }
             ),
+        ),
+    )
+    ocdb.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-text",
+            "oc-msg-1",
+            "ses-1",
+            now_ms,
+            now_ms,
+            json.dumps({"type": "text", "text": "Working on the release notes"}),
         ),
     )
     # Older message that must NOT be counted today.

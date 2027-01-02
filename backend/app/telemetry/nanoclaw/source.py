@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sqlite3
 import time
+from datetime import datetime, timezone
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -25,9 +27,9 @@ from ..base import TelemetrySource
 from .central import CentralReader, SchemaError
 from .config_files import collect_config_groups, read_config_file
 from .host import HostMetrics, instance_info
-from .logs import LogTailer
+from .logs import LogTailer, parse_line
 from .opencode_status import OpenCodeStatusReader
-from .ssh_audit import SshAuditReader
+from .ssh_audit import SshAuditReader, redact_command
 from .usage import UsageTracker
 
 log = get_logger(__name__)
@@ -332,6 +334,7 @@ class NanoclawSource(TelemetrySource):
         self._agent_last_session: Dict[str, str] = {}
         self._agent_runtime: Dict[str, dict] = {}
         self._inbound_cache: "OrderedDict[str, dict]" = OrderedDict()
+        self._memory_cache: Dict[str, tuple] = {}
         self._tool_runtime: Dict[str, dict] = {}
         self._seen_pending: set[str] = set()
         self._pending_history: List[ActivityEvent] = []
@@ -717,6 +720,7 @@ class NanoclawSource(TelemetrySource):
         )
 
         audit = self.ssh_audit.summary(gid)
+        memory = self._memory_stats(group.get("folder") or "")
         tool_state = self._tool_runtime.get(gid) or {}
         runtime_tool = tool_state.get("tool")
         started_epoch = _iso_to_epoch(tool_state.get("started_at")) or _iso_to_epoch(
@@ -789,6 +793,11 @@ class NanoclawSource(TelemetrySource):
             "remote_denied_today": int(audit.get("denied_today") or 0),
             "last_remote_command": audit.get("last_command"),
             "last_remote_command_at": audit.get("last_command_at"),
+            "task_title": oc.get("task_title"),
+            "task_excerpt": oc.get("excerpt"),
+            "compacting": bool(oc.get("compacting")),
+            "memory_files": memory["files"],
+            "memory_updated_at": memory["updated_at"],
         }
 
     def _build_topology(self, agents: List[dict], primary: set[str]) -> dict:
@@ -1202,6 +1211,100 @@ class NanoclawSource(TelemetrySource):
             await asyncio.sleep(max(0.05, self.poll_interval_s - elapsed))
 
     # -------------------------------------------------------------- REST reads
+
+    def _memory_stats(self, folder: str) -> Dict[str, object]:
+        """Count markdown memory files for an agent folder (cached for 60 s)."""
+        if not folder:
+            return {"files": 0, "updated_at": None}
+        now = time.monotonic()
+        cached = self._memory_cache.get(folder)
+        if cached and now - cached[0] < 60:
+            return cached[1]
+        files = 0
+        newest = 0.0
+        base = self.root / "groups" / folder / "memory"
+        if base.is_dir():
+            try:
+                for dirpath, _dirnames, filenames in os.walk(base):
+                    for name in filenames:
+                        files += 1
+                        try:
+                            newest = max(newest, (Path(dirpath) / name).stat().st_mtime)
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        updated = (
+            datetime.fromtimestamp(newest, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+            if newest
+            else None
+        )
+        result = {"files": files, "updated_at": updated}
+        self._memory_cache[folder] = (now, result)
+        return result
+
+    def _agent_folder(self, agent_id: str) -> Optional[str]:
+        for group in self._central.get("groups", []):
+            if group.get("id") == agent_id:
+                return group.get("folder")
+        return None
+
+    def agent_logs(self, agent_id: str, limit: int = 200) -> Optional[List[dict]]:
+        folder = self._agent_folder(agent_id)
+        if folder is None:
+            return None
+        log_dir = self.root / "logs" / "groups" / folder
+        paths: List[Path] = []
+        if log_dir.is_dir():
+            try:
+                paths = sorted(
+                    (p for p in log_dir.iterdir() if p.is_file() and p.name.startswith("container.log")),
+                    key=lambda p: p.stat().st_mtime,
+                )
+            except OSError:
+                paths = []
+        lines: List[dict] = []
+        for path in paths:
+            try:
+                with path.open("rb") as fh:
+                    if path.stat().st_size > 256 * 1024:
+                        fh.seek(-256 * 1024, os.SEEK_END)
+                        fh.readline()
+                    data = fh.read()
+            except OSError:
+                continue
+            for raw in data.decode("utf-8", errors="replace").splitlines():
+                entry = parse_line(raw)
+                if entry:
+                    lines.append(entry)
+        return lines[-limit:]
+
+    def agent_tool_output(self, agent_id: str) -> Optional[dict]:
+        sid = self._agent_last_session.get(agent_id)
+        if not sid:
+            return None
+        base = self.sessions_root / agent_id / sid / "opencode-xdg" / "opencode" / "tool-output"
+        if not base.is_dir():
+            return None
+        try:
+            files = [p for p in base.iterdir() if p.is_file()]
+        except OSError:
+            return None
+        if not files:
+            return None
+        newest = max(files, key=lambda p: p.stat().st_mtime)
+        try:
+            data = newest.read_bytes()[:8192]
+        except OSError:
+            return None
+        text = " ".join(data.decode("utf-8", errors="replace").split())[:400]
+        return {
+            "name": newest.name,
+            "timestamp": datetime.fromtimestamp(newest.stat().st_mtime, tz=timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "excerpt": redact_command(text),
+        }
 
     def logs(self, limit: int = 200, level: Optional[str] = None) -> List[dict]:
         self.logs_tailer.poll()

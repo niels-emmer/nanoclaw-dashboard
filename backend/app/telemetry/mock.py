@@ -562,6 +562,27 @@ class MockSource(TelemetrySource):
             return None
         return list(self._messages.get(agent_id, []))[-limit:]
 
+    def agent_logs(self, agent_id: str, limit: int = 200) -> Optional[List[dict]]:
+        if agent_id not in self._agents:
+            return None
+        label = self._label(agent_id)
+        lines = [
+            {"timestamp": "09:55:00", "level": "INFO", "text": f"[container:{label}] started"},
+            {"timestamp": "09:55:02", "level": "INFO", "text": f"[container:{label}] turn started"},
+            {"timestamp": "09:55:05", "level": "INFO", "text": f"[container:{label}] tool Bash"},
+            {"timestamp": "09:55:09", "level": "INFO", "text": f"[container:{label}] turn completed"},
+        ]
+        return lines[-limit:]
+
+    def agent_tool_output(self, agent_id: str) -> Optional[dict]:
+        if agent_id not in self._agents:
+            return None
+        return {
+            "name": "tool_demo-001",
+            "timestamp": utc_now_iso(),
+            "excerpt": "$ ls -la\n total 24\n drwxr-xr-x agent agent",
+        }
+
     def config_groups(self) -> List[dict]:
         return MOCK_CONFIG_GROUPS
 

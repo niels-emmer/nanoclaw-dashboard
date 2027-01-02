@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.4.0'
+export const SCHEMA_VERSION = '1.5.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -45,6 +45,11 @@ export interface AgentSnapshot {
   remote_denied_today: number
   last_remote_command?: string | null
   last_remote_command_at?: string | null
+  task_title?: string | null
+  task_excerpt?: string | null
+  compacting: boolean
+  memory_files: number
+  memory_updated_at?: string | null
 }
 
 export interface ChannelBucket {
@@ -183,6 +188,18 @@ export interface ActivityEvent {
   target_node?: string | null
   tool?: string | null
   duration_ms?: number | null
+}
+
+export interface AgentLogsResponse {
+  agent_id: string
+  lines: LogLine[]
+}
+
+export interface AgentToolOutput {
+  agent_id: string
+  name: string
+  timestamp: string
+  excerpt: string
 }
 
 export interface LogLine {

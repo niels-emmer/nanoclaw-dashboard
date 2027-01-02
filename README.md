@@ -61,7 +61,9 @@ The HTTP surface is GET-only and the backup tools are host-side.
   **Add alias** to show every occurrence of that exact text as a short label in
   the stream; substituted messages offer **Edit / remove alias**.
 - **Agent drill-down** — click any agent for state, session, model, skills,
-  token/context usage and recent messages.
+  token/context usage, **what it is working on** (session title + latest text
+  excerpt, compaction state), memory size, recent messages, per-agent container
+  log tail and the latest tool output.
 - **Operations view** — read-only tabs for Overview (host, sessions, channels,
   agents), Usage (per-agent and per-model), Configuration markdown browser,
   Logs tail and backup CLI instructions.
@@ -123,7 +125,7 @@ Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.4.0"}
+# {"status":"ok","source":"mock","schema_version":"1.5.0"}
 ```
 
 The header should show a **Mock data** badge and the routing flow should
@@ -231,10 +233,10 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.4.0"}
+# {"status":"ok","source":"mock","schema_version":"1.5.0"}
 
 curl -s http://localhost:8000/api/state | head -c 200
-# {"schema_version":"1.4.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+# {"schema_version":"1.5.0","generated_at":"...","source":{"mode":"mock","ok":true,...
 
 curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
 ```
@@ -258,6 +260,9 @@ NANOCLAW_ROOT=/absolute/path/to/nanoclaw        # when running backend directly
 | `data/v2-sessions/*/*/{inbound,outbound}.db` | messages, processing claims, tool state, delivery failures, heartbeats |
 | `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's tokens/cost/context window and live turn state (running tool, thinking/responding) |
 | `logs/nanoclaw.log` | log tail and recent error alerts |
+| `logs/groups/<folder>/container.log*` | per-agent container log tail (AgentSheet) |
+| `.../opencode-xdg/opencode/tool-output/*` | latest tool output excerpt per agent (AgentSheet) |
+| `groups/<folder>/memory/**` | agent memory file count + last-updated |
 | `package.json`, `/proc` | NanoClaw version, CPU, memory, disk, uptime |
 
 If the live source cannot be opened (missing database or required tables),

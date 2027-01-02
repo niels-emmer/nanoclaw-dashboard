@@ -1,4 +1,4 @@
-"""Canonical dashboard protocol models (schema 1.4.0).
+"""Canonical dashboard protocol models (schema 1.5.0).
 
 The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
 on-demand detail. frontend/src/lib/types.ts mirrors these models.
@@ -10,7 +10,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.4.0"
+SCHEMA_VERSION = "1.5.0"
 
 AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
 Liveness = Literal["alive", "stale", "unknown"]
@@ -60,6 +60,11 @@ class AgentSnapshot(BaseModel):
     remote_denied_today: int = 0
     last_remote_command: Optional[str] = None
     last_remote_command_at: Optional[str] = None
+    task_title: Optional[str] = None
+    task_excerpt: Optional[str] = None
+    compacting: bool = False
+    memory_files: int = 0
+    memory_updated_at: Optional[str] = None
 
 
 class ChannelBucket(BaseModel):

@@ -27,7 +27,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.4.0"
+    assert snap["schema_version"] == "1.5.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -111,6 +111,16 @@ def test_live_source_snapshot(tmp_path: Path):
     exposure_alerts = {a["id"] for a in snap["alerts"] if a["kind"] == "exposure"}
     assert "open-channel" in exposure_alerts
     assert "unregistered-senders" in exposure_alerts
+    assert agents["ag-main"]["task_title"] == "Fix the release workflow"
+    assert agents["ag-main"]["task_excerpt"] == "Working on the release notes"
+    assert agents["ag-main"]["compacting"] is False
+    assert agents["ag-main"]["memory_files"] == 1
+    logs = source.agent_logs("ag-main")
+    assert logs and any("container started" in line["text"] for line in logs)
+    assert source.agent_logs("nope") is None
+    output = source.agent_tool_output("ag-main")
+    assert output and "$ ls -la" in output["excerpt"]
+    assert source.agent_tool_output("ag-worker") is None
     assert source.logs(limit=10)
     assert source.config_file("groups/main/instructions.prepend.md")["name"] == "instructions.prepend.md"
     assert source.config_file("../secret.md") is None
