@@ -5,7 +5,8 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ACTIVITY_META, matchesFilter, type FeedFilter } from '@/lib/activityMeta'
-import { resolveAlias, type AliasMap } from '@/lib/aliases'
+import { groupActivities, groupLabel } from '@/lib/activityGroups'
+import { type AliasMap } from '@/lib/aliases'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ActivityEvent } from '@/lib/types'
@@ -25,9 +26,12 @@ const FILTERS: Array<{ value: FeedFilter; label: string }> = [
 
 export function ActivityFeed({ activities, aliases, onSelect }: Props) {
   const [filter, setFilter] = useState<FeedFilter>('all')
+  // Group the whole stream first so repeat counters are the same in every tab;
+  // a different event between identical ones starts a new run.
+  const grouped = useMemo(() => groupActivities(activities), [activities])
   const filtered = useMemo(
-    () => activities.filter((event) => matchesFilter(event.kind, filter)).slice(0, 80),
-    [activities, filter],
+    () => grouped.filter((group) => matchesFilter(group.event.kind, filter)).slice(0, 80),
+    [grouped, filter],
   )
 
   return (
@@ -57,7 +61,8 @@ export function ActivityFeed({ activities, aliases, onSelect }: Props) {
               </div>
             </div>
           ) : (
-            filtered.map((event) => {
+            filtered.map((group) => {
+              const event = group.event
               const meta = ACTIVITY_META[event.kind]
               const Icon = meta.icon
               const isError = event.kind === 'error'
@@ -108,7 +113,7 @@ export function ActivityFeed({ activities, aliases, onSelect }: Props) {
                         isError ? 'text-destructive' : 'text-foreground',
                       )}
                     >
-                      {resolveAlias(aliases, event.summary)}
+                      {groupLabel(group, aliases)}
                     </span>
                   </span>
                 </button>

@@ -46,9 +46,11 @@ The HTTP surface is GET-only and the backup tools are host-side.
   agent alerts open the agent sheet, log alerts open Operations → Logs, and
   Details opens the Operations overview.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
-  filterable by All / Messages / Tools / Alerts. Click a recurring message and
-  choose **Add alias** to show every occurrence of that exact text as a short
-  label in the stream; substituted messages offer **Edit / remove alias**.
+  filterable by All / Messages / Tools / Alerts. Consecutive identical messages
+  collapse into one row with a `(nn)` repeat counter (a different message breaks
+  the run and restarts the counter). Click a recurring message and choose
+  **Add alias** to show every occurrence of that exact text as a short label in
+  the stream; substituted messages offer **Edit / remove alias**.
 - **Agent drill-down** — click any agent for state, session, model, skills,
   token/context usage and recent messages.
 - **Operations view** — read-only tabs for Overview (host, sessions, channels,
@@ -198,7 +200,9 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 ## Usage
 
 - **Display mode** (default): 1080p wallboard with the routing flow and live
-  activity feed. Click an agent or feed item to inspect it. In a feed item's
+  activity feed. Click an agent or feed item to inspect it. Consecutive
+  identical feed entries are collapsed into one row suffixed with `(nn)` (the
+  run length); an intervening different entry starts a new run. In a feed item's
   dialog, **Add alias** replaces every message with that exact text in the live
   stream; expand a substituted message for **Edit / remove alias**. With a host
   state file configured (Compose sets `NANOCLAW_STATE_FILE`), aliases and the
