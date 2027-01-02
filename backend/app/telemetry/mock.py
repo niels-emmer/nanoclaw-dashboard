@@ -408,6 +408,7 @@ class MockSource(TelemetrySource):
                     "next_wake_at": (datetime.now(timezone.utc) + timedelta(minutes=35)).isoformat().replace("+00:00", "Z") if agent_id == primary else None,
                     "recurring_tasks": 3 if agent_id == primary else 0,
                     "retries": 0,
+                    "config_drift": False,
                 }
             )
         totals["total"] = sum(totals[k] for k in ("input", "output", "cache_read", "cache_write"))
@@ -508,6 +509,10 @@ class MockSource(TelemetrySource):
                 "version": "mock-1.0.0",
                 "hostname": "demo-host",
                 "platform": "mock",
+                "upgrade_version": "mock-1.0.0",
+                "upgrade_at": "2026-12-01T00:00:00Z",
+                "schema_version": 17,
+                "onecli_versions": {"onecli-gateway": "1.45.0", "onecli-cli": "2.11.0"},
             },
             "agents": agents,
             "topology": {"channels": channels, "edges": edges},
@@ -551,6 +556,12 @@ class MockSource(TelemetrySource):
                 "active_sessions": running,
                 "total_sessions": len(agents),
                 "uptime_seconds": round(now - self._started),
+                "circuit_breaker_at": None,
+                "breaker_attempt": None,
+                "backup_at": "2026-12-20T01:00:00Z",
+                "backup_age_days": 13.4,
+                "error_log_bytes": 4096,
+                "error_log_recent": 0,
             },
             "alerts": alerts,
         }

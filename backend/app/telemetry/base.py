@@ -55,7 +55,16 @@ class UnavailableSource(TelemetrySource):
             "schema_version": SCHEMA_VERSION,
             "generated_at": _now(),
             "source": {"mode": "unavailable", "ok": False, "detail": detail},
-            "instance": {"name": "NanoClaw", "version": None, "hostname": None, "platform": None},
+            "instance": {
+                "name": "NanoClaw",
+                "version": None,
+                "hostname": None,
+                "platform": None,
+                "upgrade_version": None,
+                "upgrade_at": None,
+                "schema_version": None,
+                "onecli_versions": {},
+            },
             "agents": [],
             "topology": {"channels": [], "edges": []},
             "usage": {
@@ -78,6 +87,12 @@ class UnavailableSource(TelemetrySource):
                 "active_sessions": 0,
                 "total_sessions": 0,
                 "uptime_seconds": None,
+                "circuit_breaker_at": None,
+                "breaker_attempt": None,
+                "backup_at": None,
+                "backup_age_days": None,
+                "error_log_bytes": 0,
+                "error_log_recent": 0,
             },
             "alerts": [
                 {

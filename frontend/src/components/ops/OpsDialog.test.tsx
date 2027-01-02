@@ -114,3 +114,15 @@ describe('OpsDialog access tab', () => {
     expect(screen.getByText('Public — unknown senders allowed')).toBeInTheDocument()
   })
 })
+
+describe('OpsDialog hygiene card', () => {
+  it('renders backup age, breaker, error log and version state', () => {
+    render(
+      <OpsDialog open onOpenChange={vi.fn()} snapshot={makeSnapshot()} tab="overview" onTabChange={vi.fn()} />,
+    )
+    expect(screen.getByText('Hygiene')).toBeInTheDocument()
+    expect(screen.getByText('2.4 days ago')).toBeInTheDocument()
+    expect(screen.getByText('never tripped')).toBeInTheDocument()
+    expect(screen.getByText('v2.1.25 · schema 17')).toBeInTheDocument()
+  })
+})

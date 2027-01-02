@@ -1,4 +1,4 @@
-"""Canonical dashboard protocol models (schema 1.6.0).
+"""Canonical dashboard protocol models (schema 1.7.0).
 
 The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
 on-demand detail. frontend/src/lib/types.ts mirrors these models.
@@ -6,11 +6,11 @@ on-demand detail. frontend/src/lib/types.ts mirrors these models.
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.6.0"
+SCHEMA_VERSION = "1.7.0"
 
 AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
 Liveness = Literal["alive", "stale", "unknown"]
@@ -69,6 +69,7 @@ class AgentSnapshot(BaseModel):
     next_wake_at: Optional[str] = None
     recurring_tasks: int = 0
     retries: int = 0
+    config_drift: bool = False
 
 
 class ChannelBucket(BaseModel):
@@ -163,6 +164,10 @@ class InstanceInfo(BaseModel):
     version: Optional[str] = None
     hostname: Optional[str] = None
     platform: Optional[str] = None
+    upgrade_version: Optional[str] = None
+    upgrade_at: Optional[str] = None
+    schema_version: Optional[int] = None
+    onecli_versions: Dict[str, str] = Field(default_factory=dict)
 
 
 class SystemHealth(BaseModel):
@@ -176,6 +181,12 @@ class SystemHealth(BaseModel):
     active_sessions: int = 0
     total_sessions: int = 0
     uptime_seconds: Optional[float] = None
+    circuit_breaker_at: Optional[str] = None
+    breaker_attempt: Optional[int] = None
+    backup_at: Optional[str] = None
+    backup_age_days: Optional[float] = None
+    error_log_bytes: int = 0
+    error_log_recent: int = 0
 
 
 class UsageSummary(BaseModel):

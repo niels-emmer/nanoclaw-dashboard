@@ -95,6 +95,7 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
             <SheetTitle className="truncate">{agent.label}</SheetTitle>
             <Badge variant={stateVariant}>{stateLabel}</Badge>
             {agent.primary && <Badge variant="outline">primary</Badge>}
+            {agent.config_drift && <Badge variant="warning">config drift</Badge>}
             {agent.liveness === 'stale' && <Badge variant="warning">stale heartbeat</Badge>}
           </div>
           <SheetDescription className="truncate">

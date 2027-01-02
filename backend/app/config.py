@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     root: str = Field(default=str(Path.home() / "nanoclaw"))
     mock_profile: Literal["default", "demo"] = Field(default="default")
     poll_interval_ms: int = Field(default=1000, ge=200, le=10_000)
+    backup_stale_days: int = Field(default=7, ge=1)
     max_clients: int = Field(default=50, ge=1)
     event_buffer_size: int = Field(default=100, ge=0, le=500)
     allowed_origins: list[str] = Field(default_factory=list)

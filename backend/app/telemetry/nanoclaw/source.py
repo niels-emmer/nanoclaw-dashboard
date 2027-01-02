@@ -27,6 +27,7 @@ from ..base import TelemetrySource
 from .central import CentralReader, SchemaError
 from .config_files import collect_config_groups, read_config_file
 from .host import HostMetrics, instance_info
+from .hygiene import HygieneReader
 from .logs import LogTailer, parse_line
 from .opencode_status import OpenCodeStatusReader
 from .ssh_audit import SshAuditReader, redact_command
@@ -468,6 +469,8 @@ class NanoclawSource(TelemetrySource):
         self.ssh_audit = SshAuditReader(self.sessions_root)
         self.logs_tailer = LogTailer(settings.logs_path)
         self.host = HostMetrics(self.root)
+        self.hygiene = HygieneReader(self.root)
+        self.backup_stale_days = settings.backup_stale_days
         self.poll_interval_s = settings.poll_interval_ms / 1000.0
         self._central: Dict[str, Any] = self.central.refresh()
         self._groups: Dict[str, dict] = {}
@@ -866,6 +869,7 @@ class NanoclawSource(TelemetrySource):
         )
 
         audit = self.ssh_audit.summary(gid)
+        drift = self._config_drift(group, cfg)
         memory = self._memory_stats(group.get("folder") or "")
         sched_pending = recurring = retries = 0
         next_wake: Optional[str] = None
@@ -958,6 +962,7 @@ class NanoclawSource(TelemetrySource):
             "next_wake_at": next_wake,
             "recurring_tasks": recurring,
             "retries": retries,
+            "config_drift": drift,
         }
 
     def _build_topology(self, agents: List[dict], primary: set[str]) -> dict:
@@ -1027,6 +1032,24 @@ class NanoclawSource(TelemetrySource):
             if session.get("id") == session_id:
                 return session.get("agent_group_id")
         return None
+
+    def _config_drift(self, group: dict, cfg: dict) -> bool:
+        on_disk = self.hygiene.container_config(group.get("folder") or "")
+        if not isinstance(on_disk, dict):
+            return False
+        for disk_key, db_key in (("provider", "provider"), ("model", "model"), ("effort", "effort")):
+            disk_value = on_disk.get(disk_key)
+            db_value = cfg.get(db_key)
+            if disk_value and db_value and str(disk_value) != str(db_value):
+                return True
+        disk_skills = on_disk.get("skills")
+        if isinstance(disk_skills, str):
+            disk_skills = [disk_skills]
+        if isinstance(disk_skills, list):
+            db_skills = [str(item) for item in (cfg.get("skills") or [])]
+            if sorted(str(x) for x in disk_skills) != sorted(db_skills):
+                return True
+        return False
 
     def _build_pending(self) -> List[dict]:
         """Every queue that waits on a human: approvals, questions, channel/sender requests."""
@@ -1220,8 +1243,65 @@ class NanoclawSource(TelemetrySource):
         source_ok: bool = True,
         pending: Optional[List[dict]] = None,
         exposure: Optional[dict] = None,
+        hygiene: Optional[dict] = None,
+        instance: Optional[dict] = None,
     ) -> List[dict]:
         alerts: List[dict] = []
+        hygiene = hygiene or {}
+        now_epoch = _now_epoch()
+        breaker_epoch = _iso_to_epoch(normalize_timestamp(hygiene.get("breaker_at")))
+        if breaker_epoch is not None and now_epoch - breaker_epoch <= 86_400:
+            hours = max(0, round((now_epoch - breaker_epoch) / 3600))
+            attempt = hygiene.get("breaker_attempt")
+            alerts.append(
+                {
+                    "id": "circuit-breaker",
+                    "kind": "hygiene",
+                    "severity": "warning",
+                    "title": "Circuit breaker tripped"
+                    + (f" (attempt {attempt})" if attempt else "")
+                    + f" {hours}h ago",
+                    "detail": "NanoClaw recorded a circuit-breaker trip recently",
+                    "agent_id": None,
+                }
+            )
+        backup_age = hygiene.get("backup_age_days")
+        if backup_age is not None and backup_age > self.backup_stale_days:
+            alerts.append(
+                {
+                    "id": "backup-stale",
+                    "kind": "hygiene",
+                    "severity": "warning",
+                    "title": f"Last full backup is {backup_age:.0f} days old",
+                    "detail": f"Threshold {self.backup_stale_days} days — check the backup job",
+                    "agent_id": None,
+                }
+            )
+        upgrade_version = hygiene.get("upgrade_version")
+        running_version = (instance or {}).get("version")
+        if upgrade_version and running_version and str(upgrade_version) != str(running_version):
+            alerts.append(
+                {
+                    "id": "version-drift",
+                    "kind": "hygiene",
+                    "severity": "warning",
+                    "title": f"Version drift: running {running_version}, upgraded to {upgrade_version}",
+                    "detail": "NanoClaw may need a restart after the last upgrade",
+                    "agent_id": None,
+                }
+            )
+        drifted = [a["label"] for a in agents if a.get("config_drift")]
+        if drifted:
+            alerts.append(
+                {
+                    "id": "config-drift",
+                    "kind": "hygiene",
+                    "severity": "warning",
+                    "title": f"Config drift on {len(drifted)} agent{'s' if len(drifted) > 1 else ''}",
+                    "detail": ", ".join(drifted[:5]) + (" …" if len(drifted) > 5 else ""),
+                    "agent_id": None,
+                }
+            )
         pending_alert = self._pending_alert(pending or [])
         if pending_alert:
             alerts.append(pending_alert)
@@ -1312,6 +1392,10 @@ class NanoclawSource(TelemetrySource):
                     "detail": "Some nanoclaw data could not be read.",
                 }
             )
+        # Keep the banner ordered by who should act: pending decisions first,
+        # then exposure, then instance hygiene, then everything else.
+        priority = {"pending": 0, "exposure": 1, "hygiene": 2}
+        alerts.sort(key=lambda alert: priority.get(str(alert.get("kind")), 3))
         return alerts
 
     def snapshot(self) -> dict:
@@ -1327,6 +1411,17 @@ class NanoclawSource(TelemetrySource):
         pending = self._build_pending()
         exposure = self._build_exposure()
         delivery = self._build_delivery()
+        hygiene = self.hygiene.sample()
+        system["circuit_breaker_at"] = hygiene.get("breaker_at")
+        system["breaker_attempt"] = hygiene.get("breaker_attempt")
+        system["backup_at"] = hygiene.get("backup_at")
+        system["backup_age_days"] = hygiene.get("backup_age_days")
+        system["error_log_bytes"] = hygiene.get("error_log_bytes", 0)
+        system["error_log_recent"] = hygiene.get("error_log_recent", 0)
+        instance["upgrade_version"] = hygiene.get("upgrade_version")
+        instance["upgrade_at"] = hygiene.get("upgrade_at")
+        instance["schema_version"] = hygiene.get("schema_version")
+        instance["onecli_versions"] = hygiene.get("onecli_versions", {})
         return {
             "schema_version": SCHEMA_VERSION,
             "generated_at": utc_now_iso(),
@@ -1336,7 +1431,9 @@ class NanoclawSource(TelemetrySource):
             "topology": topology,
             "usage": usage,
             "system": system,
-            "alerts": self._build_alerts(agents, pending=pending, exposure=exposure),
+            "alerts": self._build_alerts(
+                agents, pending=pending, exposure=exposure, hygiene=hygiene, instance=instance
+            ),
             "pending": pending,
             "exposure": exposure,
             "delivery": delivery,
