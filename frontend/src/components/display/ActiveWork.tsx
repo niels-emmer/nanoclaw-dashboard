@@ -1,0 +1,185 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { agentInitials, agentTone } from '@/lib/agentColors'
+import { deriveActiveWork, workMeta, type ActiveWorkItem } from '@/lib/activeWork'
+import { formatDuration } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import type { AgentSnapshot } from '@/lib/types'
+
+/** Fade-out runs slower than the CSS fade-in so departures read calmly. */
+const EXIT_FADE_MS = 420
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
+interface Entry {
+  item: ActiveWorkItem
+  exiting: boolean
+}
+
+function sameItem(a: ActiveWorkItem, b: ActiveWorkItem): boolean {
+  return (
+    a.id === b.id &&
+    a.agentId === b.agentId &&
+    a.agentLabel === b.agentLabel &&
+    a.phase === b.phase &&
+    a.tool === b.tool &&
+    a.title === b.title &&
+    a.excerpt === b.excerpt &&
+    a.elapsedMs === b.elapsedMs
+  )
+}
+
+function sameEntries(a: Entry[], b: Entry[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry.exiting === b[index].exiting && sameItem(entry.item, b[index].item))
+}
+
+interface Props {
+  agents: AgentSnapshot[]
+  onAgentSelect: (agentId: string) => void
+}
+
+function WorkCard({
+  entry,
+  onSelect,
+}: {
+  entry: Entry
+  onSelect: (agentId: string) => void
+}) {
+  const { item, exiting } = entry
+  const meta = workMeta(item)
+  const Icon = meta.icon
+  return (
+    <button
+      type="button"
+      data-state={exiting ? 'exiting' : 'active'}
+      aria-label={`${item.agentLabel}: ${meta.label}${item.title ? ` — ${item.title}` : ''}`}
+      onClick={() => onSelect(item.agentId)}
+      className={cn(
+        'bg-card focus-visible:ring-ring relative flex min-w-0 flex-col gap-1.5 rounded-lg border border-l-4 border-success/50 border-l-success p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
+        exiting ? 'work-card-out pointer-events-none' : 'work-card-in',
+      )}
+    >
+      <span className="flex items-center gap-1.5">
+        <span
+          className={cn('grid size-5 shrink-0 place-items-center rounded-md text-[10px] font-semibold', agentTone(item.agentId))}
+          aria-hidden
+        >
+          {agentInitials(item.agentLabel)}
+        </span>
+        <span className="truncate text-sm font-semibold">{item.agentLabel}</span>
+        {item.elapsedMs != null && (
+          <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[11px] tabular-nums">
+            {formatDuration(item.elapsedMs)}
+          </span>
+        )}
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cn('grid size-5 shrink-0 place-items-center rounded-md', meta.tone)} aria-hidden>
+          <Icon className="size-3" />
+        </span>
+        <span className="truncate font-mono text-xs font-medium">{meta.label}</span>
+        {item.phase === 'tool' && (
+          <RefreshCw className="text-success size-3 shrink-0 motion-safe:animate-spin" aria-hidden />
+        )}
+      </span>
+      {item.title && (
+        <span className="min-w-0">
+          <span className="block truncate text-xs font-medium">{item.title}</span>
+          {item.excerpt && <span className="text-muted-foreground block truncate text-[11px]">{item.excerpt}</span>}
+        </span>
+      )}
+    </button>
+  )
+}
+
+export function ActiveWork({ agents, onAgentSelect }: Props) {
+  const items = useMemo(() => deriveActiveWork(agents), [agents])
+  const [entries, setEntries] = useState<Entry[]>([])
+  const entriesRef = useRef<Entry[]>([])
+  const timers = useRef(new Map<string, number>())
+
+  useEffect(() => {
+    const exitTimers = timers.current
+    const nextById = new Map(items.map((item) => [item.id, item]))
+    const prevIds = new Set(entriesRef.current.map((entry) => entry.item.id))
+    const updated: Entry[] = []
+    for (const entry of entriesRef.current) {
+      const fresh = nextById.get(entry.item.id)
+      if (fresh) {
+        const timer = exitTimers.get(entry.item.id)
+        if (timer !== undefined) {
+          window.clearTimeout(timer)
+          exitTimers.delete(entry.item.id)
+        }
+        updated.push({ item: fresh, exiting: false })
+        continue
+      }
+      // Re-arm the exit timer whenever a fading card has none, so an entry can
+      // never stay in state after its timer was cleared or lost.
+      if (!exitTimers.has(entry.item.id)) {
+        const delay = prefersReducedMotion() ? 0 : EXIT_FADE_MS
+        exitTimers.set(entry.item.id, window.setTimeout(() => {
+          exitTimers.delete(entry.item.id)
+          const remaining = entriesRef.current.filter((kept) => kept.item.id !== entry.item.id)
+          entriesRef.current = remaining
+          setEntries(remaining)
+        }, delay))
+      }
+      updated.push(entry.exiting ? entry : { item: entry.item, exiting: true })
+    }
+    for (const item of items) {
+      if (!prevIds.has(item.id)) updated.push({ item, exiting: false })
+    }
+    // Snapshots arrive every second; skip the state update when nothing changed.
+    if (sameEntries(entriesRef.current, updated)) return
+    entriesRef.current = updated
+    setEntries(updated)
+  }, [items])
+
+  useEffect(() => {
+    const exitTimers = timers.current
+    return () => {
+      for (const timer of exitTimers.values()) window.clearTimeout(timer)
+      exitTimers.clear()
+    }
+  }, [])
+
+  return (
+    <Card className="flex min-h-0 max-lg:h-80 flex-col gap-0 overflow-hidden py-0">
+      <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b px-4 py-3">
+        <div className="min-w-0">
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <span className="bg-success size-2 shrink-0 rounded-full" aria-hidden />
+            Active work
+          </CardTitle>
+          <CardDescription className="truncate text-xs">What each working agent is doing right now</CardDescription>
+        </div>
+        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{items.length} active</span>
+      </CardHeader>
+      <ScrollArea className="min-h-0 flex-1">
+        <div
+          aria-label="Active work cards"
+          className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2 p-2"
+        >
+          {entries.length === 0 ? (
+            <p className="text-muted-foreground col-span-full grid min-h-14 place-items-center px-2 text-center text-sm">
+              No active tasks — agents are idle.
+            </p>
+          ) : (
+            entries.map((entry) => (
+              <WorkCard key={entry.item.id} entry={entry} onSelect={onAgentSelect} />
+            ))
+          )}
+        </div>
+      </ScrollArea>
+    </Card>
+  )
+}

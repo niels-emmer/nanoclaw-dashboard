@@ -65,6 +65,13 @@ def make_nanoclaw_fixture(root: Path) -> Path:
         INSERT INTO pending_sender_approvals VALUES ('nsa-1', 'mg-1', 'ag-main', '+31 6 12345678', NULL, 'Can you add me?', 'u-1', '2026-12-29T12:00:00Z', 'New sender request', '[]');
         """
     )
+    # Keep the "recently active unknown sender" relative to now so the 24h
+    # exposure assertion does not expire when the wall clock passes the stamp.
+    recent_seen = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+    db.execute(
+        "UPDATE unregistered_senders SET last_seen = ? WHERE platform_id = ?",
+        (recent_seen, "31645012364@s.whatsapp.net"),
+    )
     db.commit()
     db.close()
 

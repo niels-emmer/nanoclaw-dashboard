@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Active work panel** — a strip under **Live activity** with one card per
+  currently working agent (agent tile + name, tool icon/name or
+  Thinking/Responding, task title + excerpt, tool elapsed time). Cards fill
+  left-to-right / top-to-bottom, fade in in 180 ms, fade out in 420 ms before
+  removal and the remaining cards reflow; clicking a card opens the agent
+  sheet. The right column is now an 80/20 grid — `ActivityFeed` plus
+  `ActiveWork` at `minmax(12rem,1fr)` (about 20% of the column on a 1080p
+  wallboard, and never shorter than one card row); below `lg` the panel stacks
+  under the feed at `h-80`. The mock source now simulates up to 3 concurrent
+  working agents with staggered start/stop, tool/phase changes and
+  `task_title` / `task_excerpt` (it previously ran one agent and had no task
+  fields). No schema change (still 1.7.0).
 - **Instance hygiene (schema 1.7.0)** — reads `data/circuit-breaker.json`
   (`circuit_breaker_at`, `breaker_attempt`), `data/upgrade-state.json`
   (`upgrade_version`, `upgrade_at`), `versions.json` (`onecli_versions`),

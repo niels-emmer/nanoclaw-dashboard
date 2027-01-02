@@ -18,6 +18,15 @@ from .base import TelemetrySource
 from .nanoclaw.config_files import MOCK_CONFIG_FILES, MOCK_CONFIG_GROUPS
 
 TOOLS = ["Read", "Bash", "Grep", "Edit", "WebSearch", "Write"]
+TASKS = [
+    ("Summarise the release notes", "Drafting a short summary of the release highlights"),
+    ("Add a regression test", "Reproducing the reconnect failure in a test"),
+    ("Review the deploy diff", "Checking the migration and rollback path"),
+    ("Triage unread messages", "Reading the latest chat requests"),
+    ("Refresh the knowledge index", "Rebuilding embeddings for recent notes"),
+    ("Plan the backup window", "Checking free space before the next snapshot"),
+]
+MAX_ACTIVE_AGENTS = 3
 CHANNEL_LABELS = {"whatsapp": "WhatsApp", "matrix": "Matrix", "mobile": "Mobile", "cli": "CLI", "tasker": "Tasker"}
 
 PROFILES: Dict[str, Dict] = {
@@ -98,8 +107,12 @@ class MockSource(TelemetrySource):
                 "context_limit": 200_000,
                 "model": "claude-sonnet-4-5",
                 "state": "running" if agent_id == primary else "idle",
+                "phase": "tool" if agent_id == primary else None,
                 "current_tool": "Read" if agent_id == primary else None,
                 "tool_started": time.time() - 3000 if agent_id == primary else None,
+                "ticks_left": 4 if agent_id == primary else 0,
+                "task_title": TASKS[0][0] if agent_id == primary else None,
+                "task_excerpt": TASKS[0][1] if agent_id == primary else None,
                 "activity_count": self._rng.randint(2, 18),
                 "last_active": utc_now_iso(),
             }
@@ -269,22 +282,75 @@ class MockSource(TelemetrySource):
                 return f"channel:{ctype}"
         return None
 
+    def _start(self, agent_id: str, now: float) -> None:
+        state = self._agents[agent_id]
+        index = self.profile["agents"].index(agent_id)
+        title, excerpt = TASKS[(self._tick + index) % len(TASKS)]
+        state.update(
+            state="running",
+            phase="tool",
+            current_tool=TOOLS[(self._tick + index) % len(TOOLS)],
+            tool_started=now,
+            ticks_left=self._rng.randint(3, 6),
+            task_title=title,
+            task_excerpt=excerpt,
+        )
+
+    def _finish(self, agent_id: str) -> None:
+        self._agents[agent_id].update(
+            state="idle",
+            phase=None,
+            current_tool=None,
+            tool_started=None,
+            ticks_left=0,
+            task_title=None,
+            task_excerpt=None,
+        )
+
     def _advance(self) -> List[ActivityEvent]:
         self._tick += 1
         events: List[ActivityEvent] = []
         now = time.time()
         agents = self.profile["agents"]
-        active_id = agents[self._tick % len(agents)]
+        max_active = min(MAX_ACTIVE_AGENTS, max(1, len(agents) - 2))
+
+        for aid, state in self._agents.items():
+            if state["state"] != "running":
+                continue
+            state["ticks_left"] = int(state.get("ticks_left") or 0) - 1
+            if state["ticks_left"] <= 0:
+                self._finish(aid)
+                continue
+            roll = self._rng.random()
+            if roll < 0.4:
+                tool = self._rng.choice(TOOLS)
+                if tool != state.get("current_tool") or state.get("phase") != "tool":
+                    state["current_tool"] = tool
+                    state["tool_started"] = now
+                state["phase"] = "tool"
+            elif roll < 0.5:
+                state["phase"] = self._rng.choice(["thinking", "responding"])
+                state["current_tool"] = None
+                state["tool_started"] = None
+            elif state.get("phase") != "tool" or not state.get("current_tool"):
+                state["phase"] = "tool"
+                state["current_tool"] = self._rng.choice(TOOLS)
+                state["tool_started"] = now
+
+        running = [aid for aid, state in self._agents.items() if state["state"] == "running"]
+        # Stagger starts so the queue fills and drains while the demo runs.
+        if len(running) < max_active and (self._tick % 2 == 0 or not running):
+            idle = [aid for aid in agents if self._agents[aid]["state"] != "running"]
+            if idle:
+                self._start(idle[self._tick % len(idle)], now)
+        running = [aid for aid, state in self._agents.items() if state["state"] == "running"]
+        if not running:
+            return events
+
+        tool_agents = [aid for aid in running if self._agents[aid].get("phase") == "tool"]
+        active_id = (tool_agents or running)[self._tick % len(tool_agents or running)]
         state = self._agents[active_id]
-        tool = TOOLS[self._tick % len(TOOLS)]
-        for aid, other in self._agents.items():
-            if aid != active_id and other["state"] == "running":
-                other["state"] = "idle"
-                other["current_tool"] = None
-                other["tool_started"] = None
-        state["state"] = "running"
-        state["current_tool"] = tool
-        state["tool_started"] = now
+        tool = state.get("current_tool")
         state["last_active"] = utc_now_iso()
         state["activity_count"] += 1
         in_tokens = self._rng.randint(40, 240)
@@ -312,7 +378,7 @@ class MockSource(TelemetrySource):
             kind="tool",
             source=self._label(active_id),
             target="tool",
-            summary=f"Running {tool}",
+            summary=f"Running {tool}" if tool else f"{state['phase'].capitalize()}…",
             status="running",
             agent_id=active_id,
             source_node=f"agent:{active_id}",
@@ -369,8 +435,10 @@ class MockSource(TelemetrySource):
                 totals[key] += tokens[key]
             total_cost += state["cost"]
             active = state["state"] == "running"
+            phase = state.get("phase") if active else None
+            current_tool = state.get("current_tool") if phase == "tool" else None
             elapsed = None
-            if state.get("current_tool") and state.get("tool_started"):
+            if current_tool and state.get("tool_started"):
                 elapsed = int((now - state["tool_started"]) * 1000)
             agents.append(
                 {
@@ -381,11 +449,11 @@ class MockSource(TelemetrySource):
                     "model": state["model"],
                     "state": state["state"],
                     "active": active,
-                    "phase": "tool" if active and state.get("current_tool") else ("thinking" if active else None),
+                    "phase": phase,
                     "liveness": "alive" if active else "unknown",
                     "container_status": "running" if state["state"] == "running" else "stopped",
                     "heartbeat_age_ms": 4000 if agent_id == primary else None,
-                    "current_tool": state["current_tool"] if state["state"] == "running" else None,
+                    "current_tool": current_tool,
                     "tool_elapsed_ms": elapsed,
                     "context_tokens": state["context_tokens"],
                     "context_limit": state["context_limit"],
@@ -404,6 +472,9 @@ class MockSource(TelemetrySource):
                     "remote_denied_today": 0,
                     "last_remote_command": "docker logs --tail 60 mcp-todolist" if agent_id == primary else None,
                     "last_remote_command_at": utc_now_iso() if agent_id == primary else None,
+                    "task_title": state.get("task_title"),
+                    "task_excerpt": state.get("task_excerpt"),
+                    "compacting": False,
                     "scheduled_pending": 2 if agent_id == primary else 0,
                     "next_wake_at": (datetime.now(timezone.utc) + timedelta(minutes=35)).isoformat().replace("+00:00", "Z") if agent_id == primary else None,
                     "recurring_tasks": 3 if agent_id == primary else 0,

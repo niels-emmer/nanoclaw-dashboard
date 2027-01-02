@@ -4,6 +4,7 @@ import { DisplayHeader } from '@/components/display/DisplayHeader'
 import { AttentionBanner } from '@/components/display/AttentionBanner'
 import { RoutingFlow } from '@/components/display/RoutingFlow'
 import { ActivityFeed } from '@/components/display/ActivityFeed'
+import { ActiveWork } from '@/components/display/ActiveWork'
 import { ActivityDialog } from '@/components/display/ActivityDialog'
 import { AgentSheet } from '@/components/display/AgentSheet'
 import { NeedsYouDialog } from '@/components/display/NeedsYouDialog'
@@ -79,7 +80,10 @@ export default function App() {
           selectedAgentId={selectedAgentId}
           onAgentSelect={(id) => setSelectedAgentId(id)}
         />
-        <ActivityFeed activities={activities} aliases={aliases} onSelect={(event) => setSelectedActivity(event)} />
+        <div className="grid min-h-0 grid-cols-1 gap-3 lg:grid-rows-[minmax(0,4fr)_minmax(12rem,1fr)]">
+          <ActivityFeed activities={activities} aliases={aliases} onSelect={(event) => setSelectedActivity(event)} />
+          <ActiveWork agents={snapshot.agents} onAgentSelect={(id) => setSelectedAgentId(id)} />
+        </div>
       </main>
 
       <AgentSheet
