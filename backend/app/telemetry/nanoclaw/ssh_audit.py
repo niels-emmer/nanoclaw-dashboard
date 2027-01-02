@@ -19,7 +19,8 @@ DISCOVER_INTERVAL_S = 10.0
 MAX_READ_BYTES = 4 * 1024 * 1024
 COMMAND_MAX = 120
 SECRET_RE = re.compile(
-    r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization|bearer)\b\s*[=:]?\s*\S+"
+    r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization|bearer)\b"
+    r"\s*[=:]?\s*(?:(?:bearer|basic|token)\s+)?\S+"
 )
 
 

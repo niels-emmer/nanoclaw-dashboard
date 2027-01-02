@@ -141,10 +141,9 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
         onClick={() => onAgentSelect(agent.id)}
         aria-label={`${agent.label}: ${isActive ? `working, ${workingLabel(agent)}` : agent.state}, context ${formatPercent(agent.context_percent)}`}
         className={cn(
-          'bg-card focus-visible:ring-ring absolute flex flex-col justify-between rounded-lg border border-l-4 p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
-          agent.state === 'error' && 'border-destructive/60 border-l-destructive',
-          isActive && agent.state !== 'error' && 'border-success/50 border-l-success',
-          !isActive && agent.state !== 'error' && 'border-l-border',
+          'bg-card focus-visible:ring-ring absolute flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
+          agent.state === 'error' && 'border-destructive/60',
+          isActive && agent.state !== 'error' && 'border-success/50',
           isSelected && 'ring-brand ring-2',
         )}
         style={{ left: node.x, top: node.y, width: node.width, height: node.height }}

@@ -23,6 +23,8 @@ describe('ActiveWork', () => {
     expect(screen.getByText('1 active')).toBeInTheDocument()
     expect(screen.getByText('Marvin')).toBeInTheDocument()
     expect(screen.getByText('Bash')).toBeInTheDocument()
+    // The live excerpt (when present) is the main line; the session title sits beneath.
+    expect(screen.getByText('Checking the weekly draft before publishing')).toBeInTheDocument()
     expect(screen.getByText('Ship the AISI log update')).toBeInTheDocument()
     expect(screen.queryByText('Sleepy')).not.toBeInTheDocument()
 

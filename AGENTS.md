@@ -104,7 +104,9 @@ nanoclaw-dashboard/
 - **Flat**, modern light **and** dark themes via CSS-variable tokens in
   `src/index.css` (`.dark` class, default `system`, persisted `nanoclaw-theme`).
   No gradients, glows or decorative shadows. Status colors: success/warning/
-  destructive/info.
+  destructive/info. Cards/nodes use a **uniform 1px border** (state colour on
+  the whole border: success working, destructive error, default idle) — no
+  thick coloured side bars.
 - **shadcn/ui + Tailwind v4** blocks (`components/ui/*`); keep new UI built from
   these primitives, self-hosted Geist fonts (no CDN), lucide icons.
 - **Display mode**: KPI header, conditional attention banner, ~60% RoutingFlow
