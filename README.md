@@ -59,7 +59,10 @@ The HTTP surface is GET-only and the backup tools are host-side.
   every unknown sender; the Overview shows an Exposure card.
 - **Active work** — a compact strip under the live activity feed with one card
   per currently working agent: agent tile and name, tool icon/name (or
-  Thinking / Responding), task title and excerpt, and tool elapsed time. Cards
+  Thinking / Responding), a live "what it is doing" line taken from the newest
+  OpenCode assistant part (credential-redacted tool input like `Bash: …` /
+  `Read: <path>`, assistant text or reasoning) with the session title
+  underneath, and tool elapsed time. Cards
   appear left-to-right, top-to-bottom, fade in quickly, fade out slower when
   the task ends (the remaining cards reflow at once), and open the agent sheet
   on click. On the wallboard the strip reserves one card row by default
@@ -83,7 +86,7 @@ The HTTP surface is GET-only and the backup tools are host-side.
   within the hour, and an attachment count on activity rows.
 - **Agent drill-down** — click any agent for state, session, model, skills,
   token/context usage, **what it is working on** (session title + latest text
-  excerpt, compaction state), memory size, recent messages, per-agent container
+  live work excerpt, compaction state), memory size, recent messages, per-agent container
   log tail and the latest tool output.
 - **Operations view** — read-only tabs for Overview (host, sessions, channels,
   agents), Usage (per-agent and per-model), Configuration markdown browser,

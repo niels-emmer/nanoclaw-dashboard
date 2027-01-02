@@ -16,6 +16,24 @@
 
 ### Changed
 
+- **Live work excerpt** — `AgentSnapshot.task_excerpt` (and the Active work
+  card's main line + AgentSheet) now tracks what the agent is actually doing:
+  the newest assistant part in the OpenCode DB — a credential-redacted tool
+  input summary (`Bash: …`, `Read: <path>`, `WebSearch: <query>`, ≤110 chars),
+  assistant text or reasoning — preferring the newest message, falling back
+  to recent assistant parts, ignoring user/system prompts and degrading to the
+  part-only query on older DBs without `message.data`. Also hardened
+  `ssh_audit.redact_command` to consume the credential scheme (e.g.
+  `Authorization: Bearer <token>` masks the token value, not just the scheme).
+  Previously only the newest message's `text` part counted (usually absent
+  mid-turn), so cards showed only the static OpenCode session title
+  (`task_title` stays the session title; the card now shows the live excerpt
+  first with the title beneath). Excerpts stay ≤140 chars; no schema change
+  (still 1.7.0). See ADR 0048.
+- **Uniform card borders** — Routing-flow agent nodes and Active work cards
+  use a uniform 1px border in their state colour (success for working,
+  destructive for errors, default when idle) instead of a thick coloured left
+  border.
 - **Active work auto-height** — the panel now reserves one card row by default
   (3 cards per row on a 1080p TV) and grows row by row as more tasks are
   active (capped at 3 rows / `min(45vh, 27rem)`, then scrolls), shrinking back

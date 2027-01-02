@@ -653,3 +653,141 @@ def test_delivery_and_schedule_metrics(tmp_path: Path):
     assert agent["recurring_tasks"] == 1
     assert agent["retries"] == 1
     assert agent["next_wake_at"] is not None
+
+
+def test_opencode_status_excerpt_tracks_live_tool_input_and_reasoning(tmp_path: Path):
+    import os
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    sessions_root = root / "data" / "v2-sessions"
+    ocdb_path = sessions_root / "ag-main" / "sess-1" / "opencode-xdg" / "opencode" / "opencode.db"
+    now_ms = int(time.time() * 1000)
+
+    def read_status(offset_ms: int, db_conn):
+        future = time.time() + 5 + offset_ms / 1000
+        os.utime(ocdb_path, (future, future))
+        return OpenCodeStatusReader(sessions_root).status("ag-main")
+
+    con = sqlite3.connect(ocdb_path)
+    con.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-tool-live",
+            "oc-msg-1",
+            "ses-1",
+            now_ms + 10,
+            now_ms + 10,
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {
+                        "status": "running",
+                        "input": {"command": "docker   stats --no-stream"},
+                        "time": {"start": now_ms + 10},
+                    },
+                }
+            ),
+        ),
+    )
+    con.commit()
+    con.close()
+    status = read_status(0, con)
+    assert status["tool"] == "Bash"
+    assert status["excerpt"] == "Bash: docker stats --no-stream"
+
+    # A newer user message (the system prompt) must never become the excerpt.
+    con = sqlite3.connect(ocdb_path)
+    con.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        (
+            "oc-msg-user",
+            "ses-1",
+            now_ms + 15,
+            now_ms + 15,
+            json.dumps({"id": "oc-msg-user", "role": "user", "time": {"created": now_ms + 15}}),
+        ),
+    )
+    con.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-user-prompt",
+            "oc-msg-user",
+            "ses-1",
+            now_ms + 15,
+            now_ms + 15,
+            json.dumps({"type": "text", "text": "You are Marvin. Your full system prompt."}),
+        ),
+    )
+    con.commit()
+    con.close()
+    status = read_status(1, con)
+    assert status["excerpt"] == "Bash: docker stats --no-stream"
+
+    # Newer assistant reasoning becomes the live excerpt.
+    con = sqlite3.connect(ocdb_path)
+    con.execute(
+        "INSERT INTO message VALUES (?, ?, ?, ?, ?)",
+        (
+            "oc-msg-2",
+            "ses-1",
+            now_ms + 20,
+            now_ms + 20,
+            json.dumps({"id": "oc-msg-2", "role": "assistant", "time": {"created": now_ms + 20}}),
+        ),
+    )
+    con.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-reason-2",
+            "oc-msg-2",
+            "ses-1",
+            now_ms + 20,
+            now_ms + 20,
+            json.dumps({"type": "reasoning", "text": "Checking the\n deploy diff now"}),
+        ),
+    )
+    con.commit()
+    con.close()
+    status = read_status(2, con)
+    assert status["phase"] == "thinking"
+    assert status["excerpt"] == "Checking the deploy diff now"
+
+    # A newer assistant tool call with a file path supersedes it.
+    con = sqlite3.connect(ocdb_path)
+    con.execute(
+        "INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "part-read-2",
+            "oc-msg-2",
+            "ses-1",
+            now_ms + 25,
+            now_ms + 25,
+            json.dumps(
+                {
+                    "type": "tool",
+                    "tool": "read",
+                    "state": {"status": "completed", "input": {"filePath": "/tmp/draft.json"}},
+                }
+            ),
+        ),
+    )
+    con.commit()
+    con.close()
+    status = read_status(3, con)
+    assert status["excerpt"] == "Read: /tmp/draft.json"
+
+
+def test_tool_input_summary_redacts_secrets_and_skips_bulky_values():
+    from app.telemetry.nanoclaw.opencode_status import _tool_input_summary
+
+    redacted = _tool_input_summary({"input": {"command": "curl -H 'Authorization: Bearer s3cr3t' https://x"}})
+    assert redacted is not None
+    assert "s3cr3t" not in redacted
+    assert "***" in redacted
+    assert _tool_input_summary({"input": {"filePath": "/tmp/a.json"}}) == "/tmp/a.json"
+    assert _tool_input_summary({"input": "plain   string"}) == "plain string"
+    assert _tool_input_summary({"input": {"other": "short"}}) == "short"
+    assert _tool_input_summary({"input": {"oldString": "x" * 200}}) is None
+    assert _tool_input_summary(None) is None
+    assert _tool_input_summary({"input": None}) is None

@@ -88,7 +88,7 @@ function WorkCard({
       onClick={() => onSelect(item.agentId)}
       style={exiting && ghost ? { left: ghost.left, top: ghost.top, width: ghost.width, height: ghost.height } : undefined}
       className={cn(
-        'bg-card focus-visible:ring-ring flex min-w-0 flex-col gap-1.5 rounded-lg border border-l-4 border-success/50 border-l-success p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
+        'bg-card focus-visible:ring-ring flex min-w-0 flex-col gap-1.5 rounded-lg border border-success/50 p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
         exiting ? 'work-card-out pointer-events-none absolute z-10' : 'work-card-in relative',
       )}
     >
@@ -115,12 +115,14 @@ function WorkCard({
           <RefreshCw className="text-success size-3 shrink-0 motion-safe:animate-spin" aria-hidden />
         )}
       </span>
-      {item.title && (
+      {item.title || item.excerpt ? (
         <span className="min-w-0">
-          <span className="block truncate text-xs font-medium">{item.title}</span>
-          {item.excerpt && <span className="text-muted-foreground block truncate text-[11px]">{item.excerpt}</span>}
+          <span className="block truncate text-xs font-medium">{item.excerpt ?? item.title}</span>
+          {item.excerpt && item.title && (
+            <span className="text-muted-foreground block truncate text-[11px]">{item.title}</span>
+          )}
         </span>
-      )}
+      ) : null}
     </button>
   )
 }

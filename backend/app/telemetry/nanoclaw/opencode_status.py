@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .ssh_audit import redact_command
+
 DISCOVER_INTERVAL_S = 10.0
 MAX_PART_AGE_MS = 6 * 60 * 60 * 1000
 UNFINISHED_MAX_AGE_MS = 30 * 60 * 1000
@@ -40,9 +42,75 @@ TOOL_LABELS = {
 }
 
 
+TOOL_DETAIL_KEYS = (
+    "command",
+    "filePath",
+    "path",
+    "pattern",
+    "url",
+    "query",
+    "description",
+    "prompt",
+    "question",
+    "title",
+    "to",
+    "name",
+)
+EXCERPT_MAX = 140
+TOOL_DETAIL_MAX = 110
+FALLBACK_VALUE_MAX = 80
+
+
 def tool_display(name: Any) -> str:
     raw = str(name or "tool").strip()
     return TOOL_LABELS.get(raw.lower(), raw[:1].upper() + raw[1:] if raw else "Tool")
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _tool_input_summary(state: Any) -> Optional[str]:
+    """Short, credential-redacted summary of a tool call's input (command, path, query, …)."""
+    if not isinstance(state, dict):
+        return None
+    raw = state.get("input")
+    text: Optional[str] = None
+    if isinstance(raw, str):
+        text = raw
+    elif isinstance(raw, dict):
+        for key in TOOL_DETAIL_KEYS:
+            value = raw.get(key)
+            if isinstance(value, str) and value.strip():
+                text = value
+                break
+        if text is None:
+            # Last resort: a short single string value (never bulky file content).
+            for value in raw.values():
+                if isinstance(value, str) and value.strip() and len(value) <= FALLBACK_VALUE_MAX:
+                    text = value
+                    break
+    if text is None:
+        return None
+    # Same credential redaction + whitespace collapsing as the tool-output endpoint.
+    return redact_command(text)[:TOOL_DETAIL_MAX] or None
+
+
+def _part_excerpt(part: Dict[str, Any]) -> Optional[str]:
+    """Live 'what is the agent doing' snippet from one assistant part."""
+    data = part.get("data")
+    ptype = part.get("type")
+    if ptype in ("text", "reasoning"):
+        raw = data.get("text") if isinstance(data, dict) else None
+        if isinstance(raw, str) and raw.strip():
+            return _collapse(raw)[:EXCERPT_MAX]
+        return None
+    if ptype == "tool" and isinstance(data, dict):
+        state = data.get("state") if isinstance(data.get("state"), dict) else {}
+        detail = _tool_input_summary(state)
+        if detail:
+            return f"{tool_display(data.get('tool'))}: {detail}"[:EXCERPT_MAX]
+    return None
 
 
 def _iso(ms: Optional[int]) -> Optional[str]:
@@ -186,13 +254,35 @@ class OpenCodeStatusReader:
                 (session_id,),
             ).fetchone()
             latest_message_id = msg_row["id"] if msg_row is not None else None
+            msg_data: Dict[str, Any] = {}
+            if msg_row is not None:
+                try:
+                    parsed_msg = json.loads(msg_row["data"])
+                    msg_data = parsed_msg if isinstance(parsed_msg, dict) else {}
+                except (json.JSONDecodeError, TypeError):
+                    msg_data = {}
+            msg_role = msg_data.get("role")
+            msg_created = int(msg_row["time_created"] or 0) if msg_row is not None else 0
             cutoff_ms = now_ms - MAX_PART_AGE_MS
-            part_rows = conn.execute(
-                "SELECT id, message_id, time_created, time_updated, data FROM part "
-                "WHERE session_id = ? AND time_created >= ? "
-                "ORDER BY time_created DESC, id DESC LIMIT 40",
-                (session_id, cutoff_ms),
-            ).fetchall()
+            try:
+                part_rows = conn.execute(
+                    "SELECT p.id, p.message_id, p.time_created, p.time_updated, p.data, "
+                    "m.data AS message_data FROM part p LEFT JOIN message m ON m.id = p.message_id "
+                    "WHERE p.session_id = ? AND p.time_created >= ? "
+                    "ORDER BY p.time_created DESC, p.id DESC LIMIT 40",
+                    (session_id, cutoff_ms),
+                ).fetchall()
+                roles_available = True
+            except sqlite3.OperationalError:
+                # Older opencode.db without message.data: fall back to the
+                # part-only query and only trust parts of the newest message.
+                roles_available = False
+                part_rows = conn.execute(
+                    "SELECT id, message_id, time_created, time_updated, data FROM part "
+                    "WHERE session_id = ? AND time_created >= ? "
+                    "ORDER BY time_created DESC, id DESC LIMIT 40",
+                    (session_id, cutoff_ms),
+                ).fetchall()
             parts: List[Dict[str, Any]] = []
             for row in part_rows:
                 try:
@@ -201,14 +291,24 @@ class OpenCodeStatusReader:
                     continue
                 if not isinstance(data, dict):
                     continue
+                part_message_id = row["message_id"]
+                if roles_available:
+                    try:
+                        message_data = json.loads(row["message_data"]) if row["message_data"] else {}
+                    except (json.JSONDecodeError, TypeError):
+                        message_data = {}
+                    assistant = isinstance(message_data, dict) and message_data.get("role") == "assistant"
+                else:
+                    assistant = part_message_id == latest_message_id and msg_role == "assistant"
                 parts.append(
                     {
                         "id": row["id"],
-                        "message_id": row["message_id"],
+                        "message_id": part_message_id,
                         "created_ms": int(row["time_created"] or 0),
                         "updated_ms": int(row["time_updated"] or 0),
                         "type": data.get("type"),
                         "data": data,
+                        "assistant": assistant,
                     }
                 )
             newest_part = max(
@@ -277,10 +377,25 @@ class OpenCodeStatusReader:
                     continue
                 if part["type"] == "compaction":
                     compacting = True
-                if part["type"] == "text" and excerpt is None:
-                    raw_text = part["data"].get("text")
-                    if isinstance(raw_text, str) and raw_text.strip():
-                        excerpt = " ".join(raw_text.split())[:140]
+            # Live "what is it doing" excerpt: the newest assistant content part —
+            # running tool input, assistant text or reasoning (user prompts are
+            # never used). Parts of the newest message win; recent older
+            # assistant parts are a fallback when that message has no content yet.
+            ordered_parts = sorted(
+                (part for part in parts if part["assistant"]),
+                key=lambda p: (p["created_ms"], p["updated_ms"], p["id"]),
+                reverse=True,
+            )
+            for group in (
+                [part for part in ordered_parts if part["message_id"] == latest_message_id],
+                [part for part in ordered_parts if part["message_id"] != latest_message_id],
+            ):
+                for part in group:
+                    excerpt = _part_excerpt(part)
+                    if excerpt:
+                        break
+                if excerpt:
+                    break
 
             status_payload: Dict[str, Any] = {
                 "phase": None,
@@ -306,15 +421,9 @@ class OpenCodeStatusReader:
                     status_payload["updated_ms"] = max(session_updated, newest_part["updated_ms"])
             else:
                 unfinished = False
-                msg_created = 0
                 if msg_row is not None:
-                    try:
-                        msg_data = json.loads(msg_row["data"])
-                    except (json.JSONDecodeError, TypeError):
-                        msg_data = {}
-                    msg_created = int(msg_row["time_created"] or 0)
                     msg_time = msg_data.get("time") if isinstance(msg_data.get("time"), dict) else {}
-                    if msg_data.get("role") == "assistant" and not msg_time.get("completed"):
+                    if msg_role == "assistant" and not msg_time.get("completed"):
                         unfinished = True
                 if unfinished:
                     newest_type = newest_part["type"] if newest_part else None
