@@ -31,7 +31,7 @@ nanoclaw-dashboard/
 │   ├── security.py           # strict origin validation
 │   ├── events.py             # EventHub: latest snapshot + activity buffer + fan-out
 │   ├── models.py             # protocol Pydantic models (SCHEMA_VERSION 1.2.0)
-│   ├── uistate.py            # host-level dashboard UI state (aliases + theme) JSON file
+│   ├── uistate.py            # host-level dashboard UI state (aliases, theme, dismissed notices) JSON file
 │   ├── pricing.py            # model pricing + context limits -> estimated cost
 │   ├── util.py               # timestamp normalization, summaries, token helpers
 │   ├── logging.py            # structlog JSON -> stderr
@@ -51,7 +51,7 @@ nanoclaw-dashboard/
 │   ├── components/ui/        # shadcn/ui primitives (button, card, badge, tabs, sheet, dialog, ...)
 │   ├── components/display/   # DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, ActiveWork, ActivityDialog, AgentSheet
 │   ├── components/ops/       # OpsDialog (Overview, Usage, Configuration, Logs, Backup)
-│   ├── hooks/                # useDashboardStream, useTheme, useAliases, useFetchJson, useElementSize, useNow
+│   ├── hooks/                # useDashboardStream, useTheme, useAliases, useDismissedAlerts, useFetchJson, useElementSize, useNow
 │   ├── lib/                  # flowLayout, activeWork, types, format, channels, activityMeta, aliases, config, utils
 │   ├── App.tsx / main.tsx / index.css  # shell + Tailwind v4 tokens (light/dark)
 │   └── test/                 # setup + fixtures

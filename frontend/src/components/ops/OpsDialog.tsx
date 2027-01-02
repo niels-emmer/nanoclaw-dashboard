@@ -21,6 +21,9 @@ interface Props {
   snapshot: DashboardSnapshot
   tab: string
   onTabChange: (tab: string) => void
+  /** Alert ids dismissed from the main-screen banner (still listed here). */
+  dismissedAlerts?: string[]
+  onRestoreAlert?: (alertId: string) => void
 }
 
 function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -35,7 +38,15 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: s
   )
 }
 
-function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
+function OverviewPanel({
+  snapshot,
+  dismissedAlerts = [],
+  onRestoreAlert,
+}: {
+  snapshot: DashboardSnapshot
+  dismissedAlerts?: string[]
+  onRestoreAlert?: (alertId: string) => void
+}) {
   const { instance, system, alerts, agents, topology, exposure, delivery } = snapshot
   const memPct =
     system.memory_used_mb != null && system.memory_total_mb
@@ -97,15 +108,34 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
             <CardTitle className="text-sm">Alerts ({alerts.length})</CardTitle>
           </CardHeader>
           <CardContent className="space-y-1.5">
-            {alerts.map((alert) => (
-              <div key={alert.id} className="flex items-start gap-2 text-sm">
-                <Badge variant={alert.severity === 'error' ? 'destructive' : 'warning'}>{alert.severity}</Badge>
-                <span>
-                  <span className="font-medium">{alert.title}</span>
-                  {alert.detail ? <span className="text-muted-foreground"> — {alert.detail}</span> : null}
-                </span>
-              </div>
-            ))}
+            {alerts.map((alert) => {
+              const dismissed = dismissedAlerts.includes(alert.id)
+              return (
+                <div key={alert.id} className="flex items-start gap-2 text-sm">
+                  <Badge variant={alert.severity === 'error' ? 'destructive' : 'warning'}>{alert.severity}</Badge>
+                  <span className={cn('min-w-0 flex-1', dismissed && 'opacity-70')}>
+                    <span className="font-medium">{alert.title}</span>
+                    {alert.detail ? <span className="text-muted-foreground"> — {alert.detail}</span> : null}
+                  </span>
+                  {dismissed && (
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <Badge variant="muted">dismissed</Badge>
+                      {onRestoreAlert ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-xs"
+                          aria-label={`Restore notice to banner: ${alert.title}`}
+                          onClick={() => onRestoreAlert(alert.id)}
+                        >
+                          Restore
+                        </Button>
+                      ) : null}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
           </CardContent>
         </Card>
       )}
@@ -737,7 +767,7 @@ bash restore.sh import     # or: restore (full-system backups)`
   )
 }
 
-export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Props) {
+export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange, dismissedAlerts, onRestoreAlert }: Props) {
   const compact = useCompactViewport()
   // Backup instructions are a host-side desktop task; hidden on the compact
   // (below lg) layout, falling back to the overview tab if it was selected.
@@ -766,7 +796,7 @@ export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Pr
           </TabsList>
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <TabsContent value="overview" className="mt-1">
-              <OverviewPanel snapshot={snapshot} />
+              <OverviewPanel snapshot={snapshot} dismissedAlerts={dismissedAlerts} onRestoreAlert={onRestoreAlert} />
             </TabsContent>
             <TabsContent value="access" className="mt-1">
               <AccessPanel snapshot={snapshot} />

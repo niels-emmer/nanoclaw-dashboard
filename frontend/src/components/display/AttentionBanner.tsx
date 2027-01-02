@@ -1,4 +1,4 @@
-import { ShieldAlert, TriangleAlert } from 'lucide-react'
+import { ShieldAlert, TriangleAlert, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { Alert } from '@/lib/types'
@@ -9,10 +9,11 @@ interface Props {
   onOpenPending?: () => void
   onOpenAgent?: (agentId: string) => void
   onOpenLogs?: () => void
+  onDismiss?: (alertId: string) => void
   agentIds?: string[]
 }
 
-export function AttentionBanner({ alerts, onOpen, onOpenPending, onOpenAgent, onOpenLogs, agentIds }: Props) {
+export function AttentionBanner({ alerts, onOpen, onOpenPending, onOpenAgent, onOpenLogs, onDismiss, agentIds }: Props) {
   if (alerts.length === 0) return null
   const hasError = alerts.some((a) => a.severity === 'error')
   const primary = alerts.find((a) => a.severity === 'error') ?? alerts[0]
@@ -66,6 +67,18 @@ export function AttentionBanner({ alerts, onOpen, onOpenPending, onOpenAgent, on
         <Button size="sm" variant="ghost" onClick={onOpen}>
           Details
         </Button>
+        {onDismiss ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="px-2"
+            aria-label="Dismiss notice"
+            title="Dismiss notice"
+            onClick={() => onDismiss(primary.id)}
+          >
+            <XIcon className="size-4" />
+          </Button>
+        ) : null}
       </div>
     </div>
   )

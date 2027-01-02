@@ -11,6 +11,7 @@ import { NeedsYouDialog } from '@/components/display/NeedsYouDialog'
 import { OpsDialog } from '@/components/ops/OpsDialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAliases } from '@/hooks/useAliases'
+import { useDismissedAlerts } from '@/hooks/useDismissedAlerts'
 import { useDashboardStream } from '@/hooks/useDashboardStream'
 import { useNow } from '@/hooks/useNow'
 import { useTheme } from '@/hooks/useTheme'
@@ -36,6 +37,7 @@ export default function App() {
   const { snapshot, activities, connection } = useDashboardStream()
   const { resolved, toggleTheme } = useTheme()
   const { aliases, setAlias, removeAlias } = useAliases()
+  const { dismissed: dismissedAlerts, dismiss: dismissAlert, restore: restoreAlert } = useDismissedAlerts()
   const now = useNow(1000)
   const [opsOpen, setOpsOpen] = useState(false)
   const [opsTab, setOpsTab] = useState('overview')
@@ -47,6 +49,7 @@ export default function App() {
 
   const selectedAgent = selectedAgentId ? snapshot.agents.find((agent) => agent.id === selectedAgentId) ?? null : null
   const pending = snapshot.pending ?? []
+  const visibleAlerts = snapshot.alerts.filter((alert) => !dismissedAlerts.includes(alert.id))
   const agentNames = Object.fromEntries(snapshot.agents.map((agent) => [agent.id, agent.label]))
   const openOps = (tab = 'overview') => {
     setOpsTab(tab)
@@ -66,11 +69,12 @@ export default function App() {
         onOpenOps={() => openOps()}
       />
       <AttentionBanner
-        alerts={snapshot.alerts}
+        alerts={visibleAlerts}
         onOpen={() => openOps()}
         onOpenPending={() => setNeedsYouOpen(true)}
         onOpenAgent={(id) => setSelectedAgentId(id)}
         onOpenLogs={() => openOps('logs')}
+        onDismiss={dismissAlert}
         agentIds={snapshot.agents.map((agent) => agent.id)}
       />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -93,7 +97,15 @@ export default function App() {
           if (!open) setSelectedAgentId(null)
         }}
       />
-      <OpsDialog open={opsOpen} onOpenChange={setOpsOpen} snapshot={snapshot} tab={opsTab} onTabChange={setOpsTab} />
+      <OpsDialog
+        open={opsOpen}
+        onOpenChange={setOpsOpen}
+        snapshot={snapshot}
+        tab={opsTab}
+        onTabChange={setOpsTab}
+        dismissedAlerts={dismissedAlerts}
+        onRestoreAlert={restoreAlert}
+      />
       <NeedsYouDialog
         open={needsYouOpen}
         onOpenChange={setNeedsYouOpen}
