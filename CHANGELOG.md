@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Routing flow: one bi-directional dotted connection + travelling message
+  dots** — reciprocal agent links collapse into a single edge (drawn
+  left-to-right when the pair spans columns) and every channel/agent link now
+  renders as the same plain dotted line with no arrowheads. Each recent
+  `ActivityEvent` whose source/target nodes match a connection sends a blue dot
+  along it in the direction the message moved (1 s travel, 1 s hover at the
+  destination, 300 ms fade; `prefers-reduced-motion` shows it at the destination
+  without travelling). The old solid/dotted edge distinction and the pulsing
+  hot-edge animation are gone; the legend gained a **Message** entry. Frontend
+  only — no telemetry schema change (still 1.7.0). See ADR 0049.
+
 ## [1.5.0] — 2027-01-02
 
 ### Added

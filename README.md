@@ -43,7 +43,8 @@ never NanoClaw data — and the backup tools are host-side.
 - **Layered routing flow** — the real topology from NanoClaw wiring and
   destinations: channels → primary agents → agent links, with a clear working
   state per agent (tool + elapsed time, or Thinking/Responding), context bars
-  and routed activity pulses (only the edge actually in use highlights).
+  and dotted bi-directional connections where each message travels as a blue
+  dot from source to destination, hovers there, then fades.
 - **KPI header + attention banner** — working agents, peak context, tokens and
   estimated cost today, host CPU/memory, a Decisions counter for everything
   waiting on a human (approvals, questions, new channel/sender requests),

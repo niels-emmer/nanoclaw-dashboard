@@ -124,8 +124,9 @@ nanoclaw-dashboard/
   Operations dialog hides its Backup tab (`hooks/useCompactViewport.ts`). Keep every
   mobile rule gated below `lg` so the TV layout (≥ 1024 px) is unchanged; a
   change to the desktop fit-to-box scale affects TVs and must be deliberate.
-- Meaningful motion only (activity rings, pulsing edges); respect
-  `prefers-reduced-motion`. All controls keyboard-accessible with focus rings.
+- Meaningful motion only (activity rings, message dots on routing connections,
+  recent-node flashes); respect `prefers-reduced-motion`. All controls
+  keyboard-accessible with focus rings.
 
 ## Governance & checklist
 

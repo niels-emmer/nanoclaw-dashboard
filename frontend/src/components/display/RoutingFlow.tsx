@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -7,12 +7,31 @@ import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { channelIcon, channelTone } from '@/lib/channels'
 import { agentInitials, agentTone } from '@/lib/agentColors'
 import { cn } from '@/lib/utils'
-import { computeFlowLayout, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
+import { computeFlowLayout, pairKey, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
 import { formatDuration, formatPercent, formatShortModel } from '@/lib/format'
 import type { ActivityEvent, AgentSnapshot, DashboardSnapshot } from '@/lib/types'
 
 // In compact mode the flow is drawn at a legible fixed scale that pans.
 const COMPACT_SCALE = 0.9
+
+// A message dot takes 1 s to travel an edge, hovers 1 s at its destination, then
+// fades out over 300 ms. An event older than that when its dot mounts is not
+// animated (skew / replay guard), so a mounted dot is never cut short by age.
+const DOT_TRAVEL_MS = 1000
+const DOT_HOLD_MS = 1000
+const DOT_FADE_MS = 300
+const DOT_FADE_IN_MS = 150
+const DOT_LIFETIME_MS = DOT_TRAVEL_MS + DOT_HOLD_MS + DOT_FADE_MS
+const DOT_STALE_MS = DOT_LIFETIME_MS + 1500
+
+interface FlowDotSpec {
+  key: string
+  from: string
+  to: string
+  path: string
+  /** Event timestamp in ms since the epoch. */
+  at: number
+}
 
 interface Props {
   snapshot: DashboardSnapshot
@@ -45,6 +64,69 @@ function legendDot(color: string, label: string) {
   )
 }
 
+/**
+ * One message travelling a connection: 1 s from source to destination, 1 s
+ * hovering at the destination, then a 300 ms fade. The hidden guide path is
+ * only there to sample positions along the routed curve.
+ */
+function MessageDot({ dot }: { dot: FlowDotSpec }) {
+  const pathRef = useRef<SVGPathElement | null>(null)
+  const circleRef = useRef<SVGCircleElement | null>(null)
+  const [done, setDone] = useState(false)
+
+  useEffect(() => {
+    const path = pathRef.current
+    const circle = circleRef.current
+    if (!path || !circle) return
+    if (Date.now() - dot.at > DOT_STALE_MS) {
+      setDone(true)
+      return
+    }
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+    const canSample = typeof path.getTotalLength === 'function' && typeof path.getPointAtLength === 'function'
+    const total = canSample ? path.getTotalLength() : 0
+    const start = performance.now()
+    let frame = 0
+
+    const draw = (elapsed: number) => {
+      const travel = reduceMotion || !canSample ? 1 : Math.min(1, elapsed / DOT_TRAVEL_MS)
+      if (canSample) {
+        const point = path.getPointAtLength(total * (1 - (1 - travel) ** 2))
+        circle.setAttribute('cx', point.x.toFixed(1))
+        circle.setAttribute('cy', point.y.toFixed(1))
+      }
+      const hoverUntil = DOT_TRAVEL_MS + DOT_HOLD_MS
+      const fadeIn = Math.min(1, elapsed / DOT_FADE_IN_MS)
+      const fadeOut = elapsed <= hoverUntil ? 1 : Math.max(0, 1 - (elapsed - hoverUntil) / DOT_FADE_MS)
+      circle.setAttribute('opacity', Math.min(fadeIn, fadeOut).toFixed(2))
+    }
+
+    const step = (time: number) => {
+      const elapsed = time - start
+      draw(elapsed)
+      if (elapsed >= DOT_LIFETIME_MS) {
+        setDone(true)
+        return
+      }
+      frame = requestAnimationFrame(step)
+    }
+
+    draw(0)
+    if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(step)
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+    }
+  }, [dot.at])
+
+  if (done) return null
+  return (
+    <g data-flow-dot={dot.key} data-dot-from={dot.from} data-dot-to={dot.to}>
+      <path ref={pathRef} d={dot.path} fill="none" stroke="none" />
+      <circle ref={circleRef} r={4} fill="var(--info)" stroke="var(--card)" strokeWidth={1.5} opacity={0} />
+    </g>
+  )
+}
+
 export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSelect }: Props) {
   const layout = useMemo(() => computeFlowLayout(snapshot), [snapshot])
   const { ref, width, height } = useElementSize<HTMLDivElement>()
@@ -53,30 +135,39 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
   const channelMap = useMemo(() => new Map(snapshot.topology.channels.map((c) => [c.id, c])), [snapshot.topology.channels])
 
   const snapshotTime = Date.parse(snapshot.generated_at) || Date.now()
-  const { activeNodes, hotEdgeIds } = useMemo(() => {
+  const activeNodes = useMemo(() => {
     const nodes = new Set<string>()
-    const edges = new Set<string>()
-    const edgeByDirection = new Map<string, string>()
-    for (const edge of layout.edges) edgeByDirection.set(`${edge.source}->${edge.target}`, edge.id)
     for (const event of activities) {
       const ts = Date.parse(event.timestamp)
       if (Number.isNaN(ts)) continue
       const age = snapshotTime - ts
       if (age < -2000 || age > 3000) continue
-      const sourceNode = event.source_node ?? (event.agent_id ? `agent:${event.agent_id}` : null)
-      const targetNode = event.target_node ?? null
       if (event.source_node) nodes.add(event.source_node)
       if (event.target_node) nodes.add(event.target_node)
       if (!event.source_node && event.agent_id) nodes.add(`agent:${event.agent_id}`)
-      if (sourceNode && targetNode) {
-        const exact = edgeByDirection.get(`${sourceNode}->${targetNode}`)
-        const reverse = edgeByDirection.get(`${targetNode}->${sourceNode}`)
-        if (exact) edges.add(exact)
-        else if (reverse) edges.add(reverse)
-      }
     }
-    return { activeNodes: nodes, hotEdgeIds: edges }
-  }, [activities, snapshotTime, layout.edges])
+    return nodes
+  }, [activities, snapshotTime])
+
+  // One travelling dot per message event, along the connection between its
+  // source and target node, in the direction the message actually moved. Each
+  // dot guards its own age at mount and removes itself when the animation ends.
+  const dots = useMemo<FlowDotSpec[]>(() => {
+    const edgeByPair = new Map<string, FlowEdge>()
+    for (const edge of layout.edges) edgeByPair.set(pairKey(edge.source, edge.target), edge)
+    const result: FlowDotSpec[] = []
+    for (const event of activities) {
+      const at = Date.parse(event.timestamp)
+      if (Number.isNaN(at)) continue
+      const from = event.source_node ?? (event.agent_id ? `agent:${event.agent_id}` : null)
+      const to = event.target_node ?? null
+      if (!from || !to) continue
+      const edge = edgeByPair.get(pairKey(from, to))
+      if (!edge) continue
+      result.push({ key: event.id, from, to, path: from === edge.source ? edge.path : edge.reversePath, at })
+    }
+    return result
+  }, [activities, layout.edges])
 
   const scale = compact
     ? COMPACT_SCALE
@@ -202,23 +293,19 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
     )
   }
 
-  const renderEdge = (edge: FlowEdge) => {
-    const hot = hotEdgeIds.has(edge.id)
-    return (
-      <path
-        key={edge.id}
-        data-edge={edge.id}
-        d={edge.path}
-        fill="none"
-        strokeLinecap="round"
-        markerEnd={hot ? 'url(#flow-arrow-hot)' : 'url(#flow-arrow)'}
-        strokeWidth={hot ? 2.1 : edge.dashed ? 1.7 : 1.25}
-        strokeDasharray={edge.dashed && !hot ? '1 7' : undefined}
-        stroke={hot ? 'var(--brand)' : 'var(--border)'}
-        className={hot ? 'flow-edge-pulse' : undefined}
-      />
-    )
-  }
+  const renderEdge = (edge: FlowEdge) => (
+    <path
+      key={edge.id}
+      data-edge={edge.id}
+      d={edge.path}
+      fill="none"
+      strokeLinecap="round"
+      strokeWidth={1.5}
+      strokeDasharray="1 7"
+      stroke="var(--muted-foreground)"
+      strokeOpacity={0.45}
+    />
+  )
 
   const hasAgents = snapshot.agents.length > 0
 
@@ -235,6 +322,7 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
           </CardDescription>
         </div>
         <div className="flex shrink-0 items-center gap-3">
+          {legendDot('bg-info', 'Message')}
           {legendDot('bg-success', 'Working')}
           {legendDot('bg-muted-foreground/40', 'Idle')}
           {legendDot('bg-destructive', 'Error')}
@@ -259,15 +347,10 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
             }}
           >
             <svg width={layout.width} height={layout.height} className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden>
-              <defs>
-                <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border)" />
-                </marker>
-                <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--brand)" />
-                </marker>
-              </defs>
               {layout.edges.map(renderEdge)}
+              {dots.map((dot) => (
+                <MessageDot key={dot.key} dot={dot} />
+              ))}
             </svg>
             {layout.nodes.map(renderNode)}
           </div>

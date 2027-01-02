@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeFlowLayout } from './flowLayout'
+import { computeFlowLayout, pairKey, reversePath } from './flowLayout'
 import { makeAgent, makeSnapshot } from '@/test/fixtures'
 
 describe('computeFlowLayout', () => {
@@ -57,7 +57,7 @@ describe('computeFlowLayout', () => {
     expect(xs.size).toBe(agentColumns.size)
   })
 
-  it('marks backward edges as dashed', () => {
+  it('collapses reciprocal agent links into one bi-directional edge', () => {
     const snapshot = makeSnapshot({
       agents: [
         makeAgent(),
@@ -75,8 +75,24 @@ describe('computeFlowLayout', () => {
       },
     })
     const layout = computeFlowLayout(snapshot)
-    const back = layout.edges.find((e) => e.source === 'agent:ag-b' && e.target === 'agent:ag-marvin')
-    expect(back?.dashed).toBe(true)
+    const pair = layout.edges.filter(
+      (e) => pairKey(e.source, e.target) === pairKey('agent:ag-marvin', 'agent:ag-b'),
+    )
+    // marvin<->b is one connection, drawn left-to-right, not a forward/back pair.
+    expect(pair).toHaveLength(1)
+    expect(pair[0].source).toBe('agent:ag-marvin')
+    expect(pair[0].target).toBe('agent:ag-b')
+    expect(pair[0].route).toBe('forward')
+    const forwardPts = points(pair[0].path)
+    const reversePts = points(pair[0].reversePath)
+    expect(reversePts[0][0]).toBeCloseTo(forwardPts[forwardPts.length - 1][0], 1)
+    expect(reversePts[reversePts.length - 1][0]).toBeCloseTo(forwardPts[0][0], 1)
+    // Same-column siblings still get a single edge, routed around the outer lane.
+    const siblings = layout.edges.filter(
+      (e) => pairKey(e.source, e.target) === pairKey('agent:ag-a', 'agent:ag-b'),
+    )
+    expect(siblings).toHaveLength(1)
+    expect(siblings[0].route).toBe('back')
   })
 })
 
@@ -123,7 +139,7 @@ describe('edge routing geometry', () => {
       const target = nodeById.get(edge.target)!
       const first = pts[0]
       const last = pts[pts.length - 1]
-      if (edge.dashed) {
+      if (edge.route === 'back') {
         expect(Math.abs(first[0] - source.x)).toBeLessThan(0.2)
         const expectedTargetX = source.column === target.column ? target.x : target.x + target.width
         expect(Math.abs(last[0] - expectedTargetX)).toBeLessThan(0.2)
@@ -142,7 +158,7 @@ describe('edge routing geometry', () => {
     }
   })
 
-  it('gives dotted back edges a back-side entry and outer-lane detour', () => {
+  it('draws a reciprocal link once, with a reverse path for the other direction', () => {
     const snapshot = makeSnapshot({
       agents: [
         makeAgent(),
@@ -157,26 +173,24 @@ describe('edge routing geometry', () => {
       },
     })
     const layout = computeFlowLayout(snapshot)
-    const forward = layout.edges.find((e) => e.source === 'agent:ag-marvin' && e.target === 'agent:ag-child')!
-    const back = layout.edges.find((e) => e.source === 'agent:ag-child' && e.target === 'agent:ag-marvin')!
-    expect(forward.dashed).toBe(false)
-    expect(back.dashed).toBe(true)
-    expect(back.path).not.toEqual(forward.path)
-    const backPts = points(back.path)
+    const links = layout.edges.filter(
+      (e) => pairKey(e.source, e.target) === pairKey('agent:ag-marvin', 'agent:ag-child'),
+    )
+    expect(links).toHaveLength(1)
+    const link = links[0]
+    expect(link.route).toBe('forward')
     const marvin = layout.nodes.find((n) => n.id === 'agent:ag-marvin')!
     const child = layout.nodes.find((n) => n.id === 'agent:ag-child')!
-    // Adjacent back edge exits the source's left side and enters the target's right side,
-    // staying inside the empty gutter between the two boxes.
-    expect(backPts[0][0]).toBeCloseTo(child.x, 1)
-    expect(backPts[backPts.length - 1][0]).toBeCloseTo(marvin.x + marvin.width, 1)
-    for (const [x] of backPts) {
-      expect(x).toBeGreaterThanOrEqual(marvin.x + marvin.width - 0.2)
-      expect(x).toBeLessThanOrEqual(child.x + 0.2)
-    }
-    expect(back.path).not.toMatch(/^M .* C .* C /)
+    const forwardPts = points(link.path)
+    const reversePts = points(link.reversePath)
+    // Forward: marvin's right edge -> child's left edge. Reverse: the opposite.
+    expect(forwardPts[0][0]).toBeCloseTo(marvin.x + marvin.width, 1)
+    expect(forwardPts[forwardPts.length - 1][0]).toBeCloseTo(child.x, 1)
+    expect(reversePts[0][0]).toBeCloseTo(child.x, 1)
+    expect(reversePts[reversePts.length - 1][0]).toBeCloseTo(marvin.x + marvin.width, 1)
   })
 
-  it('routes multi-column back edges through a free lane rather than through boxes', () => {
+  it('routes a multi-column reciprocal link forward through a free lane, not through boxes', () => {
     const snapshot = makeSnapshot({
       agents: [
         makeAgent(),
@@ -193,18 +207,39 @@ describe('edge routing geometry', () => {
       },
     })
     const layout = computeFlowLayout(snapshot)
-    const back = layout.edges.find((e) => e.source === 'agent:ag-b' && e.target === 'agent:ag-marvin')!
-    expect(back.dashed).toBe(true)
-    const pts = points(back.path)
+    const links = layout.edges.filter(
+      (e) => pairKey(e.source, e.target) === pairKey('agent:ag-b', 'agent:ag-marvin'),
+    )
+    expect(links).toHaveLength(1)
+    const link = links[0]
+    expect(link.source).toBe('agent:ag-marvin')
+    expect(link.route).toBe('forward')
+    const pts = points(link.path)
     const marvin = layout.nodes.find((n) => n.id === 'agent:ag-marvin')!
-    expect(pts[pts.length - 1][0]).toBeCloseTo(marvin.x + marvin.width, 1)
+    expect(pts[pts.length - 1][0]).toBeCloseTo(layout.nodes.find((n) => n.id === 'agent:ag-b')!.x, 1)
+    expect(pts[0][0]).toBeCloseTo(marvin.x + marvin.width, 1)
     for (const [x, y] of pts.slice(1, -1)) {
       for (const node of layout.nodes) {
         const insideX = x > node.x + 1 && x < node.x + node.width - 1
         const insideY = y > node.y + 1 && y < node.y + node.height - 1
-        expect(insideX && insideY, `back point ${x},${y} inside ${node.id}`).toBe(false)
+        expect(insideX && insideY, `point ${x},${y} inside ${node.id}`).toBe(false)
       }
     }
+  })
+})
+
+describe('reversePath', () => {
+  it('reverses polylines, quadratics and cubics from end back to start', () => {
+    expect(reversePath('M 10 20 L 40 20 Q 50 20 50 30 L 50 80')).toBe(
+      'M 50 80 L 50 30 Q 50 20 40 20 L 10 20',
+    )
+    expect(reversePath('M 0 0 C 10 0 20 10 30 10')).toBe('M 30 10 C 20 10 10 0 0 0')
+    expect(reversePath('M 5 5 L 9 5')).toBe('M 9 5 L 5 5')
+  })
+
+  it('round-trips back to the original path', () => {
+    const path = 'M 10 20 L 40 20 Q 50 20 50 30 L 50 80'
+    expect(reversePath(reversePath(path))).toBe(path)
   })
 })
 
@@ -324,7 +359,7 @@ describe('dynamic agent placement', () => {
     expect(childNode.column).toBeGreaterThan(headNode.column)
     expect(childNode.column).toBe(headNode.column + 2)
     const edge = layout.edges.find((e) => e.source === 'agent:ag-head' && e.target === 'agent:ag-child')
-    expect(edge?.dashed).toBe(false)
+    expect(edge?.route).toBe('forward')
     expectNoOverlap(layout)
   })
 

@@ -16,8 +16,10 @@ export interface FlowEdge {
   id: string
   source: string
   target: string
-  dashed: boolean
+  route: 'forward' | 'back'
   path: string
+  /** The same connection drawn from target back to source (for message dots). */
+  reversePath: string
 }
 
 export interface FlowLayout {
@@ -51,7 +53,7 @@ interface EdgeSpec {
   id: string
   source: string
   target: string
-  dashed: boolean
+  back: boolean
   sourceNode: FlowNode
   targetNode: FlowNode
   sourceSide: EdgeSide
@@ -281,7 +283,10 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
   const width = Math.max(1, cursorX - COL_GAP + PAD)
   const height = innerHeight + PAD * 2
 
-  // Build edge specs from topology (channel -> agent, agent -> agent)
+  // Build edge specs from topology (channel -> agent, agent -> agent). Every
+  // connection is one bi-directional link: reciprocal agent links collapse into
+  // a single edge, drawn in its left-to-right direction when the pair spans
+  // columns. Direction is carried by message dots, not by the line itself.
   const specs: EdgeSpec[] = []
   const edgeSeen = new Set<string>()
   const pushSpec = (source: string, target: string) => {
@@ -297,7 +302,7 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
       id: key,
       source,
       target,
-      dashed: !forward,
+      back: !forward,
       sourceNode,
       targetNode,
       sourceSide: forward ? 'right' : 'left',
@@ -309,19 +314,36 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
       pushSpec(`channel:${channel.channelId}`, `agent:${agentId}`)
     }
   }
+  const agentPairs = new Map<string, [string, string]>()
   for (const edge of snapshot.topology.edges) {
-    pushSpec(`agent:${edge.source}`, `agent:${edge.target}`)
+    const source = `agent:${edge.source}`
+    const target = `agent:${edge.target}`
+    if (source === target || !nodeIds.has(source) || !nodeIds.has(target)) continue
+    const key = pairKey(source, target)
+    if (!agentPairs.has(key)) agentPairs.set(key, source < target ? [source, target] : [target, source])
+  }
+  for (const [a, b] of agentPairs.values()) {
+    const aNode = nodeIds.get(a)!
+    const bNode = nodeIds.get(b)!
+    const forward = bNode.column > aNode.column
+    const reverseForward = aNode.column > bNode.column
+    const [source, target] = reverseForward && !forward ? [b, a] : [a, b]
+    pushSpec(source, target)
   }
 
   assignPorts(specs)
   const geometry = new EdgeGeometry(columns, nodes, height)
-  const edges: FlowEdge[] = specs.map((spec) => ({
-    id: spec.id,
-    source: spec.source,
-    target: spec.target,
-    dashed: spec.dashed,
-    path: geometry.route(spec),
-  }))
+  const edges: FlowEdge[] = specs.map((spec) => {
+    const path = geometry.route(spec)
+    return {
+      id: spec.id,
+      source: spec.source,
+      target: spec.target,
+      route: spec.back ? 'back' : 'forward',
+      path,
+      reversePath: reversePath(path),
+    }
+  })
 
   return { nodes, edges, width, height, unlinked }
 }
@@ -377,7 +399,7 @@ class EdgeGeometry {
   }
 
   route(spec: EdgeSpec): string {
-    if (spec.dashed) return this.routeBack(spec)
+    if (spec.back) return this.routeBack(spec)
     return this.routeForward(spec)
   }
 
@@ -511,6 +533,55 @@ class EdgeGeometry {
 
 function round(value: number): number {
   return Math.round(value * 10) / 10
+}
+
+/** Order-independent key for the connection between two nodes. */
+export function pairKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`
+}
+
+/**
+ * Reverse an SVG path built from M/L/Q/C segments so it runs from its end point
+ * back to its start point. Control points keep their pairs, swapped for cubics.
+ * Anything else (arcs, H/V/Z, relative commands, a path not starting with M) is
+ * outside this helper's contract and is returned unchanged.
+ */
+export function reversePath(d: string): string {
+  const tokens = d.trim().split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return ''
+  const segments: Array<{ command: string; points: Point[] }> = []
+  let index = 0
+  while (index < tokens.length) {
+    const command = tokens[index++].toUpperCase()
+    const count = command === 'C' ? 3 : command === 'Q' ? 2 : 1
+    const points: Point[] = []
+    for (let point = 0; point < count && index + 1 < tokens.length; point++) {
+      points.push([Number(tokens[index]), Number(tokens[index + 1])])
+      index += 2
+    }
+    if (points.length > 0) segments.push({ command, points })
+  }
+  const first = segments[0]
+  if (!first || first.command !== 'M') return d
+
+  const endOf = (segment: { points: Point[] }): Point => segment.points[segment.points.length - 1]
+  const [startX, startY] = endOf(segments[segments.length - 1])
+  const parts: string[] = [`M ${startX} ${startY}`]
+  for (let s = segments.length - 1; s >= 1; s--) {
+    const segment = segments[s]
+    const [x, y] = s === 1 ? first.points[0] : endOf(segments[s - 1])
+    if (segment.command === 'L') {
+      parts.push(`L ${x} ${y}`)
+    } else if (segment.command === 'Q') {
+      const [cx, cy] = segment.points[0]
+      parts.push(`Q ${cx} ${cy} ${x} ${y}`)
+    } else if (segment.command === 'C') {
+      const [c1x, c1y] = segment.points[0]
+      const [c2x, c2y] = segment.points[1]
+      parts.push(`C ${c2x} ${c2y} ${c1x} ${c1y} ${x} ${y}`)
+    }
+  }
+  return parts.join(' ')
 }
 
 function dedupePoints(points: Point[]): Point[] {

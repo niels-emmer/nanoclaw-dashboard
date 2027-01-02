@@ -168,16 +168,6 @@
   }
 }
 
-@keyframes flow-dash {
-  to {
-    stroke-dashoffset: -22;
-  }
-}
-
-.flow-edge-pulse {
-  animation: flow-dash 0.9s linear infinite;
-}
-
 @keyframes work-card-in {
   from {
     opacity: 0;
@@ -209,13 +199,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flow-edge-pulse,
   .work-card-in,
   .work-card-out {
     animation: none;
   }
-}
-
-.flow-edge-pulse {
-  stroke-dasharray: 6 5;
 }
