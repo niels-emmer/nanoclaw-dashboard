@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.5.0] — 2027-01-02
+
 ### Added
 
 - **Dismissible notices** — the attention banner's displayed notice gets a
