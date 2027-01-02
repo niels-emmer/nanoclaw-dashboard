@@ -27,7 +27,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.2.0"
+    assert snap["schema_version"] == "1.3.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -36,6 +36,9 @@ def test_mock_source_snapshot_and_stream():
     assert source.config_groups()
     assert source.agent_messages(snap["agents"][0]["id"]) is not None
     assert source.agent_messages("nope") is None
+    assert {item["kind"] for item in snap["pending"]} == {"approval", "question", "channel", "sender"}
+    pending_alert = next(a for a in snap["alerts"] if a["kind"] == "pending")
+    assert pending_alert["title"].startswith("4 decisions waiting")
 
 
 @pytest.mark.asyncio
@@ -75,8 +78,17 @@ def test_live_source_snapshot(tmp_path: Path):
     assert "ag-main" in channels["whatsapp"]["agent_ids"]
     assert {"source": "ag-main", "target": "ag-worker"} in snap["topology"]["edges"]
     kinds = {a["kind"] for a in snap["alerts"]}
-    assert "approval" in kinds
+    assert "pending" in kinds
     assert "log" in kinds
+    pending = {item["kind"]: item for item in snap["pending"]}
+    assert set(pending) == {"approval", "question", "channel", "sender"}
+    assert pending["question"]["options"] == ["Keep it", "Shorter headline"]
+    assert pending["question"]["agent_id"] == "ag-main"
+    assert pending["channel"]["source"] == "Telegram"
+    assert pending["sender"]["subject"] == "+31 6 12345678"
+    assert pending["approval"]["expires_at"] == "2027-01-01T09:00:00Z"
+    alert = next(a for a in snap["alerts"] if a["kind"] == "pending")
+    assert alert["title"].startswith("4 decisions waiting")
     assert source.logs(limit=10)
     assert source.config_file("groups/main/instructions.prepend.md")["name"] == "instructions.prepend.md"
     assert source.config_file("../secret.md") is None
@@ -214,6 +226,18 @@ def test_host_metrics_and_channel_label(tmp_path: Path):
 def test_extract_text_unwraps_json_envelopes():
     assert extract_text('{"text":"Hello world","sender":"user"}') == "Hello world"
     assert extract_text('{"action":"update_task"}').startswith('{"action"')
+    # nanoclaw pending_* envelopes nest the text under content.text
+    assert (
+        extract_text('{"channelType":"whatsapp","content":{"text":"Hello Niels"}}')
+        == "Hello Niels"
+    )
+    assert summarize('{"channelType":"whatsapp","content":{"text":"Hello  Niels"}}') == "Hello Niels"
+    # pending_channel_approvals nests message.content as a JSON *string*
+    nested = (
+        '{"channelType":"whatsapp","platformId":"44123@s.whatsapp.net",'
+        '"message":{"id":"m1","content":"{\\"text\\":\\"Hello Niels. My name is Flo\\"}"}}'
+    )
+    assert extract_text(nested) == "Hello Niels. My name is Flo"
     assert summarize('{"prompt":"Do the thing"}') == "Do the thing"
     assert summarize("plain  text\nhere") == "plain text here"
 

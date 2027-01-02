@@ -1,9 +1,10 @@
-export const SCHEMA_VERSION = '1.2.0'
+export const SCHEMA_VERSION = '1.3.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
-export type ActivityKind = 'message' | 'response' | 'tool' | 'delivery' | 'approval' | 'error' | 'system'
+export type ActivityKind = 'message' | 'response' | 'tool' | 'delivery' | 'approval' | 'question' | 'error' | 'system'
 export type SourceMode = 'live' | 'mock' | 'unavailable'
+export type PendingKind = 'approval' | 'question' | 'channel' | 'sender'
 
 export interface TokenTotals {
   input: number
@@ -66,6 +67,19 @@ export interface Alert {
   agent_id?: string | null
 }
 
+export interface PendingDecision {
+  id: string
+  kind: PendingKind
+  title: string
+  detail: string
+  agent_id?: string | null
+  source?: string | null
+  subject?: string | null
+  created_at?: string | null
+  expires_at?: string | null
+  options: string[]
+}
+
 export interface SourceStatus {
   mode: SourceMode
   ok: boolean
@@ -118,6 +132,7 @@ export interface DashboardSnapshot {
   usage: UsageSummary
   system: SystemHealth
   alerts: Alert[]
+  pending: PendingDecision[]
 }
 
 export interface ActivityEvent {

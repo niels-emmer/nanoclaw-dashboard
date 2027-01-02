@@ -80,6 +80,7 @@ class UnavailableSource(TelemetrySource):
                     "detail": detail,
                 }
             ],
+            "pending": [],
         }
 
     def snapshot(self) -> dict:

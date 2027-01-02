@@ -34,13 +34,20 @@ def make_nanoclaw_fixture(root: Path) -> Path:
         CREATE TABLE messaging_groups (id TEXT PRIMARY KEY, channel_type TEXT, platform_id TEXT, instance TEXT, name TEXT, is_group INTEGER, created_at TEXT);
         INSERT INTO messaging_groups VALUES ('mg-1', 'whatsapp', '123', 'whatsapp', 'Chat', 0, '2026-01-01');
         INSERT INTO messaging_groups VALUES ('mg-2', 'matrix', '456', 'matrix', 'Room', 1, '2026-01-01');
+        INSERT INTO messaging_groups VALUES ('mg-9', 'telegram', '789', 'telegram', 'New chat', 0, '2026-01-01');
         CREATE TABLE messaging_group_agents (id TEXT PRIMARY KEY, messaging_group_id TEXT, agent_group_id TEXT, priority INTEGER, created_at TEXT);
         INSERT INTO messaging_group_agents VALUES ('w-1', 'mg-1', 'ag-main', 0, '2026-01-01');
         INSERT INTO messaging_group_agents VALUES ('w-2', 'mg-2', 'ag-main', 0, '2026-01-01');
         CREATE TABLE agent_destinations (agent_group_id TEXT, local_name TEXT, target_type TEXT, target_id TEXT, created_at TEXT, PRIMARY KEY (agent_group_id, local_name));
         INSERT INTO agent_destinations VALUES ('ag-main', 'researcher', 'agent', 'ag-worker', '2026-01-01');
-        CREATE TABLE pending_approvals (approval_id TEXT PRIMARY KEY, action TEXT, status TEXT, created_at TEXT, agent_group_id TEXT, title TEXT);
-        INSERT INTO pending_approvals VALUES ('ap-1', 'add_mcp_server', 'pending', '2026-12-31T09:00:00Z', 'ag-main', 'Add calendar MCP');
+        CREATE TABLE pending_approvals (approval_id TEXT PRIMARY KEY, action TEXT, status TEXT, created_at TEXT, agent_group_id TEXT, title TEXT, expires_at TEXT, options_json TEXT DEFAULT '[]');
+        INSERT INTO pending_approvals VALUES ('ap-1', 'add_mcp_server', 'pending', '2026-12-31T09:00:00Z', 'ag-main', 'Add calendar MCP', '2027-01-01T09:00:00Z', '[]');
+        CREATE TABLE pending_questions (question_id TEXT PRIMARY KEY, session_id TEXT, message_out_id TEXT, platform_id TEXT, channel_type TEXT, thread_id TEXT, title TEXT, options_json TEXT, created_at TEXT);
+        INSERT INTO pending_questions VALUES ('q-1', 'sess-1', 'msg-1', '123', 'whatsapp', NULL, 'Retitle the release note?', '[{"label":"Keep it","value":"a"},{"label":"Shorter headline","value":"b"}]', '2026-12-31T08:30:00Z');
+        CREATE TABLE pending_channel_approvals (messaging_group_id TEXT PRIMARY KEY, agent_group_id TEXT, original_message TEXT, approver_user_id TEXT, created_at TEXT, title TEXT, options_json TEXT);
+        INSERT INTO pending_channel_approvals VALUES ('mg-9', 'ag-main', 'Hi! Is this the assistant?', 'u-1', '2026-12-30T12:00:00Z', 'New channel request', '[]');
+        CREATE TABLE pending_sender_approvals (id TEXT PRIMARY KEY, messaging_group_id TEXT, agent_group_id TEXT, sender_identity TEXT, sender_name TEXT, original_message TEXT, approver_user_id TEXT, created_at TEXT, title TEXT, options_json TEXT);
+        INSERT INTO pending_sender_approvals VALUES ('nsa-1', 'mg-1', 'ag-main', '+31 6 12345678', NULL, 'Can you add me?', 'u-1', '2026-12-29T12:00:00Z', 'New sender request', '[]');
         """
     )
     db.commit()

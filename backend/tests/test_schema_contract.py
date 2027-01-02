@@ -10,6 +10,7 @@ from app.models import (
     Alert,
     DashboardSnapshot,
     LogLine,
+    PendingDecision,
     SCHEMA_VERSION,
     SourceStatus,
     TokenTotals,
@@ -17,7 +18,7 @@ from app.models import (
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "1.2.0"
+    assert SCHEMA_VERSION == "1.3.0"
 
 
 def test_frontend_types_match_backend_schema():
@@ -25,6 +26,16 @@ def test_frontend_types_match_backend_schema():
     assert types_file.exists(), f"missing {types_file}"
     content = types_file.read_text(encoding="utf-8")
     assert f"'{SCHEMA_VERSION}'" in content or f'"{SCHEMA_VERSION}"' in content
-    for model in (DashboardSnapshot, AgentSnapshot, ActivityEvent, Alert, SourceStatus, TokenTotals, LogLine, AgentMessage):
+    for model in (
+        DashboardSnapshot,
+        AgentSnapshot,
+        ActivityEvent,
+        Alert,
+        SourceStatus,
+        TokenTotals,
+        LogLine,
+        AgentMessage,
+        PendingDecision,
+    ):
         for field_name in model.model_fields:
             assert re.search(rf"\b{field_name}\??:\s", content), f"{model.__name__}.{field_name} missing in types.ts"

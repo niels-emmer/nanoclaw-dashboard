@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Pending decisions / "Needs you" (schema 1.3.0)** — the dashboard now reads
+  every queue that waits on a human, not just `pending_approvals`:
+  `pending_questions` (multiple-choice agent questions), `pending_channel_approvals`
+  (new channel/DM requests) and `pending_sender_approvals` (new sender requests),
+  plus the `expires_at` / `options_json` fields of `pending_approvals`. The
+  snapshot gains `pending[]` (`PendingDecision`: kind, title, detail, subject,
+  options, created_at, expires_at) and the attention banner shows one
+  `pending-decisions` alert ("N decisions waiting on you — 2 questions · 9
+  channel requests · oldest 181d") with a **Review** action. New
+  `NeedsYouDialog` lists each decision with kind, source, subject, age, expiry
+  and choice labels; the header gains a **Decisions** counter. `messages_in`
+  envelope text for pending rows is unwrapped (nested `message.content` JSON).
+  Mock profiles carry the same fields; activity kind `question` added.
+  See ADR 0042.
 - **Repeat counter for consecutive identical activity messages** — in the live
   activity feed, consecutive identical events collapse into a single row
   suffixed with `(nn)` (e.g. `ProtonMail MCP new-mail check (4)`) instead of

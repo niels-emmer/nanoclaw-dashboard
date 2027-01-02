@@ -15,7 +15,12 @@ REQUIRED_TABLES = (
     "messaging_group_agents",
     "agent_destinations",
 )
-OPTIONAL_TABLES = ("pending_approvals",)
+OPTIONAL_TABLES = (
+    "pending_approvals",
+    "pending_questions",
+    "pending_channel_approvals",
+    "pending_sender_approvals",
+)
 
 
 class SchemaError(RuntimeError):
@@ -118,10 +123,50 @@ class CentralReader:
                 select = "approval_id, action, status, created_at, agent_group_id, title"
                 if "session_id" in self.columns.get("pending_approvals", set()):
                     select += ", session_id"
+                for optional in ("expires_at", "channel_type", "payload", "options_json"):
+                    if optional in self.columns.get("pending_approvals", set()):
+                        select += f", {optional}"
                 approvals = [
                     dict(row)
                     for row in conn.execute(
                         f"SELECT {select} FROM pending_approvals WHERE status = 'pending' ORDER BY created_at DESC LIMIT 50"
+                    )
+                ]
+
+            questions: List[Dict[str, Any]] = []
+            if self._has("pending_questions", "question_id", "title", "created_at"):
+                select = "question_id, session_id, title, options_json, created_at"
+                if "channel_type" in self.columns.get("pending_questions", set()):
+                    select += ", channel_type"
+                questions = [
+                    dict(row)
+                    for row in conn.execute(
+                        f"SELECT {select} FROM pending_questions ORDER BY created_at DESC LIMIT 50"
+                    )
+                ]
+
+            channel_approvals: List[Dict[str, Any]] = []
+            if self._has("pending_channel_approvals", "messaging_group_id", "created_at"):
+                select = "messaging_group_id, agent_group_id, title, created_at"
+                if "original_message" in self.columns.get("pending_channel_approvals", set()):
+                    select += ", original_message"
+                channel_approvals = [
+                    dict(row)
+                    for row in conn.execute(
+                        f"SELECT {select} FROM pending_channel_approvals ORDER BY created_at DESC LIMIT 50"
+                    )
+                ]
+
+            sender_approvals: List[Dict[str, Any]] = []
+            if self._has("pending_sender_approvals", "id", "created_at"):
+                select = "id, messaging_group_id, agent_group_id, sender_identity, title, created_at"
+                for optional in ("sender_name", "original_message"):
+                    if optional in self.columns.get("pending_sender_approvals", set()):
+                        select += f", {optional}"
+                sender_approvals = [
+                    dict(row)
+                    for row in conn.execute(
+                        f"SELECT {select} FROM pending_sender_approvals ORDER BY created_at DESC LIMIT 50"
                     )
                 ]
             return {
@@ -132,6 +177,9 @@ class CentralReader:
                 "wirings": wirings,
                 "destinations": destinations,
                 "approvals": approvals,
+                "questions": questions,
+                "channel_approvals": channel_approvals,
+                "sender_approvals": sender_approvals,
             }
         finally:
             conn.close()

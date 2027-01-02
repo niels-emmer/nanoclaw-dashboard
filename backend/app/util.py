@@ -27,8 +27,38 @@ def normalize_timestamp(value: Optional[str]) -> Optional[str]:
     return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+_TEXT_KEYS = ("text", "prompt", "summary", "message", "content")
+
+
+def _dig_text(value: Any, depth: int = 0) -> Optional[str]:
+    """Find the first human-readable string nested inside JSON envelopes."""
+    if depth > 5 or value is None:
+        return None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                return _dig_text(json.loads(stripped), depth + 1)
+            except (json.JSONDecodeError, TypeError):
+                return None
+        return stripped
+    if isinstance(value, dict):
+        for key in _TEXT_KEYS:
+            if key in value:
+                found = _dig_text(value[key], depth + 1)
+                if found:
+                    return found
+    return None
+
+
 def extract_text(value: Any) -> str:
-    """Unwrap JSON message envelopes ({"text": ...}, {"prompt": ...}) into display text."""
+    """Unwrap JSON message envelopes ({"text": ...}, {"prompt": ...}) into display text.
+
+    Handles nested nanoclaw envelopes, e.g. pending_* rows whose
+    ``message.content`` is itself a JSON string holding ``{"text": ...}``.
+    """
     if value is None:
         return ""
     raw = str(value).strip()
@@ -37,11 +67,9 @@ def extract_text(value: Any) -> str:
             parsed = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
             parsed = None
-        if isinstance(parsed, dict):
-            for key in ("text", "prompt", "summary", "message", "content"):
-                candidate = parsed.get(key)
-                if isinstance(candidate, str) and candidate.strip():
-                    return candidate.strip()
+        found = _dig_text(parsed)
+        if found:
+            return found
     return raw
 
 

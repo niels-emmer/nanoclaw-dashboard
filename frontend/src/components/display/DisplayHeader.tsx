@@ -11,6 +11,8 @@ interface Props {
   connection: ConnectionState
   now: number
   resolvedTheme: 'light' | 'dark'
+  pendingCount: number
+  onOpenPending: () => void
   onToggleTheme: () => void
   onOpenOps: () => void
 }
@@ -24,7 +26,16 @@ function Kpi({ label, value, hint }: { label: string; value: string; hint?: stri
   )
 }
 
-export function DisplayHeader({ snapshot, connection, now, resolvedTheme, onToggleTheme, onOpenOps }: Props) {
+export function DisplayHeader({
+  snapshot,
+  connection,
+  now,
+  resolvedTheme,
+  pendingCount,
+  onOpenPending,
+  onToggleTheme,
+  onOpenOps,
+}: Props) {
   const { source, agents, usage, system, instance } = snapshot
   const running = agents.filter((a) => a.active).length
   const errors = agents.filter((a) => a.state === 'error').length
@@ -78,6 +89,17 @@ export function DisplayHeader({ snapshot, connection, now, resolvedTheme, onTogg
           hint={`Input ${formatTokens(usage.tokens_today.input)} · Output ${formatTokens(usage.tokens_today.output)} · Cache read ${formatTokens(usage.tokens_today.cache_read)}`}
         />
         <Kpi label="Est. cost today" value={formatCost(usage.cost_today_usd)} hint={usage.pricing_note || 'Estimated, not a bill'} />
+        <button
+          type="button"
+          onClick={onOpenPending}
+          className="hover:bg-muted -mx-1.5 flex flex-col items-start rounded-md px-1.5 py-0.5 leading-tight transition-colors"
+          title="Decisions waiting on a human in NanoClaw"
+        >
+          <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">Decisions</span>
+          <span className={pendingCount > 0 ? 'text-warning text-lg font-semibold tabular-nums' : 'text-lg font-semibold tabular-nums'}>
+            {pendingCount}
+          </span>
+        </button>
         <div className="hidden items-center gap-x-5 2xl:flex">
           <Kpi
             label="Host CPU"

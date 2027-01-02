@@ -56,6 +56,20 @@ export function formatShortModel(model: string | null | undefined): string {
   return bare.replace(/^claude-/, '').replace(/-\d{8}$/, '')
 }
 
+/** Mask a handle/name for always-visible surfaces: phones keep the last two digits, names keep initials. */
+export function maskIdentity(value: string | null | undefined): string {
+  if (!value) return ''
+  const text = String(value).trim()
+  if (!text) return ''
+  const handle = text.includes('@') ? text.split('@')[0] : text
+  const digits = handle.replace(/\D/g, '')
+  if (/^[+\d\s()-]+$/.test(handle) && digits.length >= 5) {
+    return `…${digits.slice(-2)}`
+  }
+  if (handle.length <= 2) return '…'
+  return `${handle.slice(0, 2)}…${handle.slice(-1)}`
+}
+
 export function errorRate(value: number | null | undefined): 'ok' | 'warn' | 'bad' {
   if (value == null) return 'ok'
   if (value >= 95) return 'bad'

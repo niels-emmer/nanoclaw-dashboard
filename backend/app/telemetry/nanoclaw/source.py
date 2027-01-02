@@ -75,6 +75,27 @@ def _iso_to_epoch(value: Optional[str]) -> Optional[float]:
         return None
 
 
+def _pending_options(raw: Any) -> List[str]:
+    """Parse a pending_* options_json blob into human-readable option labels."""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    out: List[str] = []
+    for entry in parsed:
+        if isinstance(entry, dict):
+            label = entry.get("label") or entry.get("value") or entry.get("selectedLabel")
+            if label:
+                out.append(str(label))
+        elif isinstance(entry, str) and entry:
+            out.append(entry)
+    return out
+
+
 def _sqlite_utc_epoch(value: Optional[str]) -> Optional[float]:
     """Parse a SQLite timestamp stored as UTC-without-zone (nanoclaw convention)."""
     if not value:
@@ -310,8 +331,7 @@ class NanoclawSource(TelemetrySource):
         self._agent_runtime: Dict[str, dict] = {}
         self._inbound_cache: "OrderedDict[str, dict]" = OrderedDict()
         self._tool_runtime: Dict[str, dict] = {}
-        self._seen_approvals: set[str] = set()
-        self._last_approval_ids: set[str] = set()
+        self._seen_pending: set[str] = set()
         self._pending_history: List[ActivityEvent] = []
         self._apply_central(seed=True)
 
@@ -380,12 +400,10 @@ class NanoclawSource(TelemetrySource):
             if current_row is None or _session_rank(row) >= _session_rank(current_row):
                 self._agent_last_session[gid] = sid
 
-        # pending approvals bookkeeping
-        approvals = data.get("approvals", [])
-        current_ids = {a["approval_id"] for a in approvals}
+        # pending-decision bookkeeping: seed so the first snapshot does not
+        # flood the activity feed with everything already waiting.
         if seed:
-            self._seen_approvals = set(current_ids)
-        self._last_approval_ids = current_ids
+            self._seen_pending = {item["id"] for item in self._build_pending()}
 
     def _primary_agent_ids(self) -> set[str]:
         primary = set()
@@ -805,20 +823,121 @@ class NanoclawSource(TelemetrySource):
                 edges.append({"source": src, "target": tgt})
         return {"channels": channels, "edges": edges}
 
-    def _build_alerts(self, agents: List[dict], source_ok: bool = True) -> List[dict]:
-        alerts: List[dict] = []
-        for approval in self._central.get("approvals", []):
-            title = (approval.get("title") or "").strip() or approval.get("action") or "Approval requested"
-            alerts.append(
+    def _agent_for_session(self, session_id: Optional[str]) -> Optional[str]:
+        for session in self._sessions:
+            if session.get("id") == session_id:
+                return session.get("agent_group_id")
+        return None
+
+    def _build_pending(self) -> List[dict]:
+        """Every queue that waits on a human: approvals, questions, channel/sender requests."""
+        items: List[dict] = []
+        mg_by_id = self._central.get("messaging_groups", {})
+        for row in self._central.get("approvals", []):
+            items.append(
                 {
-                    "id": f"approval-{approval['approval_id']}",
+                    "id": f"approval-{row['approval_id']}",
                     "kind": "approval",
-                    "severity": "warning",
-                    "title": title,
-                    "detail": str(approval.get("action") or ""),
-                    "agent_id": approval.get("agent_group_id"),
+                    "title": (row.get("title") or "").strip()
+                    or row.get("action")
+                    or "Approval requested",
+                    "detail": str(row.get("action") or ""),
+                    "agent_id": row.get("agent_group_id"),
+                    "source": channel_label(row.get("channel_type")) if row.get("channel_type") else None,
+                    "subject": None,
+                    "created_at": normalize_timestamp(row.get("created_at")),
+                    "expires_at": normalize_timestamp(row.get("expires_at")),
+                    "options": _pending_options(row.get("options_json")),
                 }
             )
+        for row in self._central.get("questions", []):
+            options = _pending_options(row.get("options_json"))
+            items.append(
+                {
+                    "id": f"question-{row['question_id']}",
+                    "kind": "question",
+                    "title": (row.get("title") or "").strip() or "Question for you",
+                    "detail": f"{len(options)} choices" if options else "",
+                    "agent_id": self._agent_for_session(row.get("session_id")),
+                    "source": channel_label(row.get("channel_type")) if row.get("channel_type") else None,
+                    "subject": None,
+                    "created_at": normalize_timestamp(row.get("created_at")),
+                    "expires_at": None,
+                    "options": options,
+                }
+            )
+        for row in self._central.get("channel_approvals", []):
+            mg = mg_by_id.get(row.get("messaging_group_id")) or {}
+            channel_type = mg.get("channel_type")
+            items.append(
+                {
+                    "id": f"channel-{row['messaging_group_id']}",
+                    "kind": "channel",
+                    "title": (row.get("title") or "").strip() or "New channel request",
+                    "detail": summarize(row.get("original_message") or ""),
+                    "agent_id": row.get("agent_group_id"),
+                    "source": channel_label(channel_type) if channel_type else None,
+                    "subject": mg.get("name"),
+                    "created_at": normalize_timestamp(row.get("created_at")),
+                    "expires_at": None,
+                    "options": [],
+                }
+            )
+        for row in self._central.get("sender_approvals", []):
+            mg = mg_by_id.get(row.get("messaging_group_id")) or {}
+            channel_type = mg.get("channel_type")
+            items.append(
+                {
+                    "id": f"sender-{row['id']}",
+                    "kind": "sender",
+                    "title": (row.get("title") or "").strip() or "New sender request",
+                    "detail": summarize(row.get("original_message") or ""),
+                    "agent_id": row.get("agent_group_id"),
+                    "source": channel_label(channel_type) if channel_type else None,
+                    "subject": row.get("sender_identity") or row.get("sender_name"),
+                    "created_at": normalize_timestamp(row.get("created_at")),
+                    "expires_at": None,
+                    "options": [],
+                }
+            )
+        items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        return items
+
+    @staticmethod
+    def _pending_alert(pending: List[dict]) -> Optional[dict]:
+        if not pending:
+            return None
+        counts: Dict[str, int] = {}
+        for item in pending:
+            counts[item["kind"]] = counts.get(item["kind"], 0) + 1
+        labels = (
+            ("question", "question"),
+            ("approval", "approval"),
+            ("channel", "channel request"),
+            ("sender", "new sender"),
+        )
+        parts = [f"{counts[kind]} {label}{'s' if counts[kind] != 1 else ''}" for kind, label in labels if counts.get(kind)]
+        oldest = min((str(item.get("created_at")) for item in pending if item.get("created_at")), default="")
+        oldest_epoch = _iso_to_epoch(oldest)
+        if oldest_epoch:
+            days = max(0, int((_now_epoch() - oldest_epoch) // 86400))
+            parts.append(f"oldest {days}d")
+        return {
+            "id": "pending-decisions",
+            "kind": "pending",
+            "severity": "warning",
+            "title": f"{len(pending)} decision{'s' if len(pending) != 1 else ''} waiting on you",
+            "detail": " · ".join(parts),
+            "agent_id": None,
+        }
+
+    def _build_alerts(
+        self, agents: List[dict], source_ok: bool = True, pending: Optional[List[dict]] = None
+    ) -> List[dict]:
+        alerts: List[dict] = []
+        pending_alert = self._pending_alert(pending or [])
+        if pending_alert:
+            alerts.append(pending_alert)
         for agent in agents:
             tool = agent.get("current_tool")
             elapsed = agent.get("tool_elapsed_ms")
@@ -891,6 +1010,7 @@ class NanoclawSource(TelemetrySource):
         system["active_sessions"] = sum(1 for a in agents if a.get("active"))
         system["total_sessions"] = len(self._sessions)
         instance = instance_info(self.root)
+        pending = self._build_pending()
         return {
             "schema_version": SCHEMA_VERSION,
             "generated_at": utc_now_iso(),
@@ -900,7 +1020,8 @@ class NanoclawSource(TelemetrySource):
             "topology": topology,
             "usage": usage,
             "system": system,
-            "alerts": self._build_alerts(agents),
+            "alerts": self._build_alerts(agents, pending=pending),
+            "pending": pending,
         }
 
     async def stream(self):
@@ -945,25 +1066,27 @@ class NanoclawSource(TelemetrySource):
                 )
                 self._bump_activity(gid, item["timestamp"])
 
-            # New pending approvals -> activity events
-            for approval in self._central.get("approvals", []):
-                aid = approval["approval_id"]
-                if aid not in self._seen_approvals:
-                    self._seen_approvals.add(aid)
-                    events.append(
-                        ActivityEvent(
-                            id=str(uuid4()),
-                            timestamp=normalize_timestamp(approval.get("created_at")) or utc_now_iso(),
-                            kind="approval",
-                            source=self._label(approval.get("agent_group_id") or ""),
-                            target="admin",
-                            summary=(approval.get("title") or approval.get("action") or "Approval requested"),
-                            status="pending",
-                            agent_id=approval.get("agent_group_id"),
-                            source_node=self._agent_node(approval.get("agent_group_id")),
-                            target_node="admin",
-                        )
+            # New pending decisions -> activity events (only items that appear after startup)
+            for item in self._build_pending():
+                if item["id"] in self._seen_pending:
+                    continue
+                self._seen_pending.add(item["id"])
+                agent_id = item.get("agent_id")
+                kind = "question" if item["kind"] == "question" else "approval"
+                events.append(
+                    ActivityEvent(
+                        id=str(uuid4()),
+                        timestamp=item.get("created_at") or utc_now_iso(),
+                        kind=kind,
+                        source=self._label(agent_id) if agent_id else (item.get("source") or "NanoClaw"),
+                        target="admin",
+                        summary=item.get("title") or "Decision requested",
+                        status="pending",
+                        agent_id=agent_id,
+                        source_node=self._agent_node(agent_id) if agent_id else None,
+                        target_node="admin",
                     )
+                )
             for event in sorted(events, key=lambda e: e.timestamp):
                 yield activity_frame(event)
             yield snapshot_frame(self.snapshot())

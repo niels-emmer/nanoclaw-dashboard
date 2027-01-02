@@ -6,6 +6,7 @@ import { RoutingFlow } from '@/components/display/RoutingFlow'
 import { ActivityFeed } from '@/components/display/ActivityFeed'
 import { ActivityDialog } from '@/components/display/ActivityDialog'
 import { AgentSheet } from '@/components/display/AgentSheet'
+import { NeedsYouDialog } from '@/components/display/NeedsYouDialog'
 import { OpsDialog } from '@/components/ops/OpsDialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAliases } from '@/hooks/useAliases'
@@ -37,12 +38,15 @@ export default function App() {
   const now = useNow(1000)
   const [opsOpen, setOpsOpen] = useState(false)
   const [opsTab, setOpsTab] = useState('overview')
+  const [needsYouOpen, setNeedsYouOpen] = useState(false)
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
   const [selectedActivity, setSelectedActivity] = useState<ActivityEvent | null>(null)
 
   if (!snapshot) return <LoadingScreen />
 
   const selectedAgent = selectedAgentId ? snapshot.agents.find((agent) => agent.id === selectedAgentId) ?? null : null
+  const pending = snapshot.pending ?? []
+  const agentNames = Object.fromEntries(snapshot.agents.map((agent) => [agent.id, agent.label]))
   const openOps = (tab = 'overview') => {
     setOpsTab(tab)
     setOpsOpen(true)
@@ -55,12 +59,15 @@ export default function App() {
         connection={connection}
         now={now}
         resolvedTheme={resolved}
+        pendingCount={pending.length}
+        onOpenPending={() => setNeedsYouOpen(true)}
         onToggleTheme={toggleTheme}
         onOpenOps={() => openOps()}
       />
       <AttentionBanner
         alerts={snapshot.alerts}
         onOpen={() => openOps()}
+        onOpenPending={() => setNeedsYouOpen(true)}
         onOpenAgent={(id) => setSelectedAgentId(id)}
         onOpenLogs={() => openOps('logs')}
         agentIds={snapshot.agents.map((agent) => agent.id)}
@@ -83,6 +90,16 @@ export default function App() {
         }}
       />
       <OpsDialog open={opsOpen} onOpenChange={setOpsOpen} snapshot={snapshot} tab={opsTab} onTabChange={setOpsTab} />
+      <NeedsYouDialog
+        open={needsYouOpen}
+        onOpenChange={setNeedsYouOpen}
+        pending={pending}
+        agentNames={agentNames}
+        onOpenAgent={(id) => {
+          setNeedsYouOpen(false)
+          setSelectedAgentId(id)
+        }}
+      />
       <ActivityDialog
         key={selectedActivity?.id ?? 'closed'}
         event={selectedActivity}
