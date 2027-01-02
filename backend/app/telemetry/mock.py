@@ -404,6 +404,10 @@ class MockSource(TelemetrySource):
                     "remote_denied_today": 0,
                     "last_remote_command": "docker logs --tail 60 mcp-todolist" if agent_id == primary else None,
                     "last_remote_command_at": utc_now_iso() if agent_id == primary else None,
+                    "scheduled_pending": 2 if agent_id == primary else 0,
+                    "next_wake_at": (datetime.now(timezone.utc) + timedelta(minutes=35)).isoformat().replace("+00:00", "Z") if agent_id == primary else None,
+                    "recurring_tasks": 3 if agent_id == primary else 0,
+                    "retries": 0,
                 }
             )
         totals["total"] = sum(totals[k] for k in ("input", "output", "cache_read", "cache_write"))
@@ -523,6 +527,18 @@ class MockSource(TelemetrySource):
                 ],
             },
             "pending": list(self._pending),
+            "delivery": {
+                "delivered_today": 42,
+                "failed_today": 1,
+                "success_percent": 97.7,
+                "avg_latency_ms": 820.0,
+                "turns_today": 18,
+                "turn_p50_ms": 4200.0,
+                "turn_p95_ms": 19000.0,
+                "scheduled_pending": 2,
+                "recurring_tasks": 3,
+                "next_wake_at": (datetime.now(timezone.utc) + timedelta(minutes=35)).isoformat().replace("+00:00", "Z"),
+            },
             "exposure": exposure,
             "system": {
                 "hostname": "demo-host",

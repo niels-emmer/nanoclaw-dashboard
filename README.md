@@ -60,6 +60,11 @@ The HTTP surface is GET-only and the backup tools are host-side.
   the run and restarts the counter). Click a recurring message and choose
   **Add alias** to show every occurrence of that exact text as a short label in
   the stream; substituted messages offer **Edit / remove alias**.
+- **Delivery & schedule today** — per-day outbound delivery counts and success
+  rate, average delivery latency, turn latency p50/p95, queued scheduled wakes
+  and recurring tasks (Operations → Overview), per-agent scheduled/next-wake/
+  retry counts in the agent sheet, a header wake chip when the next wake is
+  within the hour, and an attachment count on activity rows.
 - **Agent drill-down** — click any agent for state, session, model, skills,
   token/context usage, **what it is working on** (session title + latest text
   excerpt, compaction state), memory size, recent messages, per-agent container
@@ -125,7 +130,7 @@ Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.5.0"}
+# {"status":"ok","source":"mock","schema_version":"1.6.0"}
 ```
 
 The header should show a **Mock data** badge and the routing flow should
@@ -233,10 +238,10 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.5.0"}
+# {"status":"ok","source":"mock","schema_version":"1.6.0"}
 
 curl -s http://localhost:8000/api/state | head -c 200
-# {"schema_version":"1.5.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+# {"schema_version":"1.6.0","generated_at":"...","source":{"mode":"mock","ok":true,...
 
 curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
 ```

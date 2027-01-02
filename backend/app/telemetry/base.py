@@ -89,6 +89,18 @@ class UnavailableSource(TelemetrySource):
                 }
             ],
             "pending": [],
+            "delivery": {
+                "delivered_today": 0,
+                "failed_today": 0,
+                "success_percent": None,
+                "avg_latency_ms": None,
+                "turns_today": 0,
+                "turn_p50_ms": None,
+                "turn_p95_ms": None,
+                "scheduled_pending": 0,
+                "recurring_tasks": 0,
+                "next_wake_at": None,
+            },
             "exposure": {
                 "unregistered_total": 0,
                 "unregistered_recent_24h": 0,

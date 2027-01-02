@@ -133,6 +133,9 @@ class SessionWatcher:
         self._processing_claims: Dict[str, str] = {}
         self._failed: set[str] = set()
         self._primed = False
+        self._metrics: Optional[dict] = None
+        self._metrics_day = ""
+        self._attachments: Dict[str, int] = {}
 
     def _conn(self, db: Path) -> sqlite3.Connection:
         conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0)
@@ -185,6 +188,145 @@ class SessionWatcher:
             except sqlite3.DatabaseError:
                 pass
 
+    def _compute_metrics(self) -> dict:
+        day = datetime.now().astimezone().strftime("%Y-%m-%d")
+        now_iso = utc_now_iso()
+        result: Dict[str, Any] = {
+            "scheduled_pending": 0,
+            "next_wake_at": None,
+            "recurring_tasks": 0,
+            "retries": 0,
+            "delivered_today": 0,
+            "failed_today": 0,
+            "delivery_latency_sum": 0.0,
+            "delivery_latency_n": 0,
+            "turn_latencies": [],
+        }
+
+        def _epoch(iso: Optional[str]) -> Optional[float]:
+            """Parse nanoclaw timestamps: naive SQL values are UTC (not host-local)."""
+            if not iso:
+                return None
+            try:
+                parsed = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+
+        delivered_rows: List[tuple] = []
+        inbound_today: Dict[str, Optional[str]] = {}
+        if self.inbound_path.is_file():
+            try:
+                conn = self._conn(self.inbound_path)
+                try:
+                    row = conn.execute(
+                        "SELECT COUNT(*) AS n FROM messages_in WHERE process_after IS NOT NULL AND process_after > ?",
+                        (now_iso,),
+                    ).fetchone()
+                    result["scheduled_pending"] = int(row["n"] or 0)
+                    row = conn.execute(
+                        "SELECT MIN(process_after) AS m FROM messages_in WHERE process_after IS NOT NULL AND process_after > ?",
+                        (now_iso,),
+                    ).fetchone()
+                    if row and row["m"]:
+                        result["next_wake_at"] = normalize_timestamp(row["m"])
+                    row = conn.execute(
+                        "SELECT COUNT(*) AS n FROM messages_in WHERE recurrence IS NOT NULL"
+                    ).fetchone()
+                    result["recurring_tasks"] = int(row["n"] or 0)
+                    row = conn.execute("SELECT COUNT(*) AS n FROM messages_in WHERE tries > 0").fetchone()
+                    result["retries"] = int(row["n"] or 0)
+                    for r in conn.execute(
+                        "SELECT message_out_id, delivered_at, status FROM delivered WHERE delivered_at >= ?",
+                        (day,),
+                    ):
+                        delivered_rows.append(
+                            (
+                                str(r["message_out_id"] or ""),
+                                str(r["delivered_at"] or ""),
+                                str(r["status"] or ""),
+                            )
+                        )
+                    inbound_today = {
+                        str(r["id"]): str(r["timestamp"] or "")
+                        for r in conn.execute(
+                            "SELECT id, timestamp FROM messages_in WHERE timestamp >= ?", (day,)
+                        )
+                    }
+                finally:
+                    conn.close()
+            except sqlite3.DatabaseError:
+                inbound_today = {}
+
+        outbound_today: Dict[str, Optional[str]] = {}
+        ack_rows: List[sqlite3.Row] = []
+        if self.outbound_path.is_file():
+            try:
+                conn = self._conn(self.outbound_path)
+                try:
+                    for r in conn.execute(
+                        "SELECT id, timestamp FROM messages_out WHERE timestamp >= ?", (day,)
+                    ):
+                        outbound_today[str(r["id"])] = str(r["timestamp"] or "")
+                    ack_rows = conn.execute(
+                        "SELECT message_id, status_changed FROM processing_ack WHERE status_changed >= ?",
+                        (day,),
+                    ).fetchall()
+                finally:
+                    conn.close()
+            except sqlite3.DatabaseError:
+                ack_rows = []
+
+        for mid, delivered_at, status in delivered_rows:
+            if status == "failed":
+                result["failed_today"] += 1
+            else:
+                result["delivered_today"] += 1
+            if status == "failed":
+                continue
+            d = _epoch(delivered_at)
+            o = _epoch(outbound_today.get(mid))
+            if d is not None and o is not None and d >= o:
+                result["delivery_latency_sum"] += (d - o) * 1000.0
+                result["delivery_latency_n"] += 1
+
+        turn_latencies: List[float] = []
+        for r in ack_rows:
+            mid = str(r["message_id"])
+            i = _epoch(inbound_today.get(mid))
+            a = _epoch(r["status_changed"])
+            if a is not None and i is not None and a >= i:
+                turn_latencies.append((a - i) * 1000.0)
+        result["turn_latencies"] = turn_latencies
+        return result
+
+    def metrics(self) -> dict:
+        day = datetime.now().astimezone().strftime("%Y-%m-%d")
+        if self._metrics is None or self._metrics_day != day:
+            self._metrics = self._compute_metrics()
+            self._metrics_day = day
+        return self._metrics
+
+    def attachment_count(self, direction: str, message_id: Optional[str]) -> int:
+        """Files attached to a message row, looked up in the session inbox/outbox dir."""
+        if not message_id:
+            return 0
+        key = f"{direction}:{message_id}"
+        if key in self._attachments:
+            return self._attachments[key]
+        subdir = "inbox" if direction == "in" else "outbox"
+        base = self.path / subdir / str(message_id)
+        count = 0
+        if base.is_dir():
+            try:
+                count = sum(1 for p in base.iterdir() if p.is_file())
+            except OSError:
+                count = 0
+        self._attachments[key] = count
+        return count
+
     def poll(self) -> dict:
         if not self._primed:
             self.prime()
@@ -198,6 +340,7 @@ class SessionWatcher:
         in_mtime = self._stat_mtime(self.inbound_path)
         if in_mtime and in_mtime != self._in_mtime:
             self._in_mtime = in_mtime
+            self._metrics = None
             try:
                 conn = self._conn(self.inbound_path)
                 try:
@@ -225,6 +368,7 @@ class SessionWatcher:
         out_mtime = self._stat_mtime(self.outbound_path)
         if out_mtime and out_mtime != self._out_mtime:
             self._out_mtime = out_mtime
+            self._metrics = None
             try:
                 conn = self._conn(self.outbound_path)
                 try:
@@ -510,6 +654,7 @@ class NanoclawSource(TelemetrySource):
             summary=summarize(content),
             direction="in",
             agent_id=gid,
+            attachments=watcher.attachment_count("in", row.get("id")),
         )
 
     def _outbound_event(self, watcher: SessionWatcher, row: dict) -> Optional[ActivityEvent]:
@@ -531,6 +676,7 @@ class NanoclawSource(TelemetrySource):
             direction="out",
             status="completed",
             agent_id=gid,
+            attachments=watcher.attachment_count("out", row.get("id")),
         )
 
     def _outbound_target(self, row: dict, cached: Optional[dict]) -> tuple[str, Optional[str]]:
@@ -721,6 +867,16 @@ class NanoclawSource(TelemetrySource):
 
         audit = self.ssh_audit.summary(gid)
         memory = self._memory_stats(group.get("folder") or "")
+        sched_pending = recurring = retries = 0
+        next_wake: Optional[str] = None
+        for watcher in agent_watchers:
+            mw = watcher.metrics()
+            sched_pending += int(mw.get("scheduled_pending") or 0)
+            recurring += int(mw.get("recurring_tasks") or 0)
+            retries += int(mw.get("retries") or 0)
+            nw = mw.get("next_wake_at")
+            if nw and (next_wake is None or str(nw) < str(next_wake)):
+                next_wake = str(nw)
         tool_state = self._tool_runtime.get(gid) or {}
         runtime_tool = tool_state.get("tool")
         started_epoch = _iso_to_epoch(tool_state.get("started_at")) or _iso_to_epoch(
@@ -798,6 +954,10 @@ class NanoclawSource(TelemetrySource):
             "compacting": bool(oc.get("compacting")),
             "memory_files": memory["files"],
             "memory_updated_at": memory["updated_at"],
+            "scheduled_pending": sched_pending,
+            "next_wake_at": next_wake,
+            "recurring_tasks": recurring,
+            "retries": retries,
         }
 
     def _build_topology(self, agents: List[dict], primary: set[str]) -> dict:
@@ -1015,6 +1175,45 @@ class NanoclawSource(TelemetrySource):
             "memberships": int(self._central.get("memberships") or 0),
         }
 
+    @staticmethod
+    def _percentile(values: List[float], q: float) -> Optional[float]:
+        if not values:
+            return None
+        ordered = sorted(values)
+        index = min(len(ordered) - 1, max(0, int(round((len(ordered) - 1) * q))))
+        return round(ordered[index], 1)
+
+    def _build_delivery(self) -> dict:
+        delivered = failed = latency_n = turns = scheduled = recurring = 0
+        latency_sum = 0.0
+        turn_latencies: List[float] = []
+        next_wake: Optional[str] = None
+        for watcher in self._watchers.values():
+            m = watcher.metrics()
+            delivered += int(m.get("delivered_today") or 0)
+            failed += int(m.get("failed_today") or 0)
+            latency_sum += float(m.get("delivery_latency_sum") or 0.0)
+            latency_n += int(m.get("delivery_latency_n") or 0)
+            turn_latencies.extend(float(x) for x in (m.get("turn_latencies") or []))
+            scheduled += int(m.get("scheduled_pending") or 0)
+            recurring += int(m.get("recurring_tasks") or 0)
+            nw = m.get("next_wake_at")
+            if nw and (next_wake is None or str(nw) < str(next_wake)):
+                next_wake = str(nw)
+        total = delivered + failed
+        return {
+            "delivered_today": delivered,
+            "failed_today": failed,
+            "success_percent": round(100.0 * delivered / total, 1) if total else None,
+            "avg_latency_ms": round(latency_sum / latency_n, 1) if latency_n else None,
+            "turns_today": len(turn_latencies),
+            "turn_p50_ms": self._percentile(turn_latencies, 0.5),
+            "turn_p95_ms": self._percentile(turn_latencies, 0.95),
+            "scheduled_pending": scheduled,
+            "recurring_tasks": recurring,
+            "next_wake_at": next_wake,
+        }
+
     def _build_alerts(
         self,
         agents: List[dict],
@@ -1127,6 +1326,7 @@ class NanoclawSource(TelemetrySource):
         instance = instance_info(self.root)
         pending = self._build_pending()
         exposure = self._build_exposure()
+        delivery = self._build_delivery()
         return {
             "schema_version": SCHEMA_VERSION,
             "generated_at": utc_now_iso(),
@@ -1139,6 +1339,7 @@ class NanoclawSource(TelemetrySource):
             "alerts": self._build_alerts(agents, pending=pending, exposure=exposure),
             "pending": pending,
             "exposure": exposure,
+            "delivery": delivery,
         }
 
     async def stream(self):

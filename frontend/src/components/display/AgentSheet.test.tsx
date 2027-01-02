@@ -40,6 +40,7 @@ describe('AgentSheet', () => {
     render(<AgentSheet agent={makeAgent()} open onOpenChange={vi.fn()} />)
     expect(screen.getByText('Working on')).toBeInTheDocument()
     expect(screen.getByText('Ship the AISI log update')).toBeInTheDocument()
+    expect(screen.getByText('2 pending · 3 recurring')).toBeInTheDocument()
     expect(screen.getByText('atlas')).toBeInTheDocument()
     expect(screen.getByText('projects')).toBeInTheDocument()
     expect(await screen.findByText(/container started/)).toBeInTheDocument()

@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useFetchJson } from '@/hooks/useFetchJson'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
-import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens } from '@/lib/format'
+import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens, formatUntil } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ConfigFileContent, ConfigGroup, DashboardSnapshot, LogLine } from '@/lib/types'
 
@@ -36,7 +36,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: s
 }
 
 function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
-  const { instance, system, alerts, agents, topology, exposure } = snapshot
+  const { instance, system, alerts, agents, topology, exposure, delivery } = snapshot
   const memPct =
     system.memory_used_mb != null && system.memory_total_mb
       ? Math.round((system.memory_used_mb / system.memory_total_mb) * 100)
@@ -153,6 +153,48 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
             <div className="font-medium tabular-nums">
               {exposure.memberships} membership{exposure.memberships === 1 ? '' : 's'} · {exposure.dm_mappings} DM mapping{exposure.dm_mappings === 1 ? '' : 's'}
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="py-0">
+        <CardHeader className="px-4 pt-4">
+          <CardTitle className="text-sm">Delivery &amp; schedule today</CardTitle>
+          <CardDescription>Outbound delivery, turn latency and queued wakes</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-x-6 gap-y-2 px-4 pb-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <div className="text-muted-foreground text-xs">Delivered / failed</div>
+            <div className="font-medium tabular-nums">
+              {delivery.delivered_today} / {delivery.failed_today}
+              {delivery.success_percent != null ? (
+                <span className="text-muted-foreground ml-2 text-xs font-normal">{delivery.success_percent}%</span>
+              ) : null}
+            </div>
+            <div className="text-muted-foreground text-xs">
+              {delivery.avg_latency_ms != null ? `avg ${formatDuration(delivery.avg_latency_ms)}` : 'no delivery latency'}
+            </div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Turn latency</div>
+            <div className="font-medium tabular-nums">
+              p50 {formatDuration(delivery.turn_p50_ms)} · p95 {formatDuration(delivery.turn_p95_ms)}
+            </div>
+            <div className="text-muted-foreground text-xs">{delivery.turns_today} turns today</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Scheduled</div>
+            <div className="font-medium tabular-nums">
+              {delivery.scheduled_pending} pending · {delivery.recurring_tasks} recurring
+            </div>
+            <div className="text-muted-foreground text-xs">{delivery.next_wake_at ? `next wake ${formatUntil(delivery.next_wake_at, Date.now())}` : 'nothing scheduled'}</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Retries</div>
+            <div className="font-medium tabular-nums">
+              {agents.reduce((sum, agent) => sum + (agent.retries ?? 0), 0)}
+            </div>
+            <div className="text-muted-foreground text-xs">messages retried</div>
           </div>
         </CardContent>
       </Card>

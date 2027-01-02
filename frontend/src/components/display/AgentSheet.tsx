@@ -5,7 +5,7 @@ import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { apiUrl } from '@/lib/config'
-import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens } from '@/lib/format'
+import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens, formatUntil } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { AgentLogsResponse, AgentMessage, AgentSnapshot, AgentToolOutput } from '@/lib/types'
 
@@ -136,6 +136,13 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
                 {agent.memory_files} file{agent.memory_files === 1 ? '' : 's'}
                 {agent.memory_updated_at ? ` · ${formatAgo(agent.memory_updated_at, Date.now())}` : ''}
               </Detail>
+              <Detail label="Scheduled">
+                {agent.scheduled_pending} pending · {agent.recurring_tasks} recurring
+              </Detail>
+              <Detail label="Next wake">
+                {agent.next_wake_at ? formatUntil(agent.next_wake_at, Date.now()) : '—'}
+              </Detail>
+              <Detail label="Retries">{agent.retries}</Detail>
             </dl>
 
             {(agent.task_title || agent.task_excerpt) && (

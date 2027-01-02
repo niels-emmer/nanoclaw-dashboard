@@ -2,7 +2,7 @@ import { Activity, Moon, RotateCw, SlidersHorizontal, Sun, TriangleAlert } from 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { formatClock, formatCost, formatPercent, formatTokens } from '@/lib/format'
+import { formatClock, formatCost, formatPercent, formatTokens, formatUntil } from '@/lib/format'
 import type { ConnectionState } from '@/hooks/useDashboardStream'
 import type { DashboardSnapshot } from '@/lib/types'
 
@@ -39,6 +39,12 @@ export function DisplayHeader({
   const { source, agents, usage, system, instance } = snapshot
   const running = agents.filter((a) => a.active).length
   const errors = agents.filter((a) => a.state === 'error').length
+  const wakes = agents
+    .map((a) => (a.next_wake_at ? Date.parse(a.next_wake_at) : Number.NaN))
+    .filter((ts) => !Number.isNaN(ts) && ts > now)
+  const nextWake = wakes.length ? Math.min(...wakes) : null
+  const showWake = nextWake != null && nextWake - now <= 60 * 60 * 1000
+  const wakeLabel = showWake && nextWake != null ? formatUntil(new Date(nextWake).toISOString(), now) : null
   const sourceVariant = source.mode === 'live' ? 'success' : source.mode === 'mock' ? 'warning' : 'destructive'
   const sourceLabel = source.mode === 'live' ? 'Live' : source.mode === 'mock' ? 'Mock data' : 'Unavailable'
   const version = instance.version ? `v${instance.version}` : null
@@ -127,6 +133,11 @@ export function DisplayHeader({
           <Badge variant="destructive" className="gap-1">
             <TriangleAlert className="size-3" />
             {errors} error{errors > 1 ? 's' : ''}
+          </Badge>
+        )}
+        {showWake && wakeLabel && (
+          <Badge variant="outline" className="text-muted-foreground gap-1" title="Next scheduled agent wake">
+            wake {wakeLabel}
           </Badge>
         )}
         <span className="text-muted-foreground font-mono text-sm tabular-nums" aria-label="Clock">
