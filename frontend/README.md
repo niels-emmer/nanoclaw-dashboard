@@ -36,7 +36,7 @@ nginx in Docker).
   `ActivityDialog`, `AgentSheet`, `NeedsYouDialog`
 - `src/components/ops/OpsDialog.tsx` — Overview, Access, Usage, Configuration, Logs, Backup tabs
 - `src/components/ui/` — shadcn/ui primitives (button, badge, card, tabs, sheet, dialog, …)
-- `src/lib/` — `types.ts` (mirrors `backend/app/models.py`, schema `1.7.0`),
+- `src/lib/` — `types.ts` (mirrors `backend/app/models.py`, schema `1.8.0`),
   `flowLayout.ts` (pure layered routing layout), `activeWork.ts` (card
   derivation + tool/phase icons), `aliases.ts`, `uiState.ts` (host-synced UI
   state client), formatting, config

@@ -65,8 +65,9 @@ never NanoClaw data — and the backup tools are host-side.
   per currently working agent: agent tile and name, tool icon/name (or
   Thinking / Responding), a live "what it is doing" line taken from the newest
   OpenCode assistant part (credential-redacted tool input like `Bash: …` /
-  `Read: <path>`, assistant text or reasoning) with the session title
-  underneath, and tool elapsed time. Cards
+  `Read: <path>`, assistant text or reasoning) with the latest inbound request
+  underneath (eligible task and agent-to-agent asks included; session title
+  remains the fallback), and tool elapsed time. Cards
   appear left-to-right, top-to-bottom, fade in quickly, fade out slower when
   the task ends (the remaining cards reflow at once), and open the agent sheet
   on click. On the wallboard the strip reserves one card row by default
@@ -89,8 +90,9 @@ never NanoClaw data — and the backup tools are host-side.
   retry counts in the agent sheet, a header wake chip when the next wake is
   within the hour, and an attachment count on activity rows.
 - **Agent drill-down** — click any agent for state, session, model, skills,
-  token/context usage, **what it is working on** (session title + live work
-  excerpt, compaction state), memory size, recent messages, per-agent
+  token/context usage, **what it is working on** (latest request first, then
+  live work excerpt; session title fallback, compaction state), memory size,
+  recent messages, per-agent
   container log tail and the latest tool output.
 - **Operations view** — read-only tabs for Overview (host, sessions, channels,
   agents, alerts, hygiene, delivery), Access (sender policies, unknown
@@ -154,7 +156,7 @@ Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.7.0"}
+# {"status":"ok","source":"mock","schema_version":"1.8.0"}
 ```
 
 The header should show a **Mock data** badge and the routing flow should
@@ -264,10 +266,10 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.7.0"}
+# {"status":"ok","source":"mock","schema_version":"1.8.0"}
 
 curl -s http://localhost:8000/api/state | head -c 200
-# {"schema_version":"1.7.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+# {"schema_version":"1.8.0","generated_at":"...","source":{"mode":"mock","ok":true,...
 
 curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
 ```

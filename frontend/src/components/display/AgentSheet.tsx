@@ -153,13 +153,13 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
               <Detail label="Retries">{agent.retries}</Detail>
             </dl>
 
-            {(agent.task_title || agent.task_excerpt) && (
+            {(agent.task_request || agent.task_title || agent.task_excerpt) && (
               <div className="rounded-lg border p-3">
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground text-xs uppercase tracking-wide">Working on</span>
                   {agent.compacting && <Badge variant="warning">compacting</Badge>}
                 </div>
-                <p className="mt-0.5 text-sm font-medium">{agent.task_title ?? '—'}</p>
+                <p className="mt-0.5 text-sm font-medium">{agent.task_request ?? agent.task_title ?? '—'}</p>
                 {agent.task_excerpt && (
                   <p className="text-muted-foreground mt-1 text-sm break-words">{agent.task_excerpt}</p>
                 )}

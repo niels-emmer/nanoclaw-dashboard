@@ -15,7 +15,7 @@ def test_health_endpoint():
     body = resp.json()
     assert body["status"] == "ok"
     assert body["source"] == "mock"
-    assert body["schema_version"] == "1.7.0"
+    assert body["schema_version"] == "1.8.0"
 
 
 def test_openapi_lists_websocket_and_only_ui_state_write_route():
@@ -37,7 +37,7 @@ def test_read_only_endpoints():
     state = client.get("/api/state")
     assert state.status_code == 200
     data = state.json()
-    assert data["schema_version"] == "1.7.0"
+    assert data["schema_version"] == "1.8.0"
     assert data["source"]["mode"] == "mock"
     assert len(data["agents"]) >= 2
 
@@ -86,7 +86,7 @@ def test_websocket_receives_snapshot_frame():
                 frame = ws.receive_json()
                 seen_snapshot = frame["type"] == "snapshot"
             assert seen_snapshot
-            assert frame["data"]["schema_version"] == "1.7.0"
+            assert frame["data"]["schema_version"] == "1.8.0"
 
 
 class _FakeWebSocket:

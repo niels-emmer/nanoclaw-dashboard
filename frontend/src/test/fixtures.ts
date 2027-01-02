@@ -49,6 +49,7 @@ export function makeAgent(overrides: Partial<AgentSnapshot> = {}): AgentSnapshot
     last_remote_command: 'docker logs --tail 60 mcp-todolist',
     last_remote_command_at: '2026-12-31T09:55:00Z',
     task_title: 'Ship the AISI log update',
+    task_request: 'Can you check the weekly draft before publishing?',
     task_excerpt: 'Checking the weekly draft before publishing',
     compacting: false,
     memory_files: 12,
@@ -80,7 +81,7 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.7.0',
+    schema_version: '1.8.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
     instance: overrides.instance ?? {

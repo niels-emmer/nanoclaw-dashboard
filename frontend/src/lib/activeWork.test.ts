@@ -14,6 +14,7 @@ describe('deriveActiveWork', () => {
         current_tool: 'Bash',
         tool_elapsed_ms: 4000,
         task_title: 'Ship the release',
+        task_request: 'Can you ship the release?',
         task_excerpt: 'Writing the changelog',
       }),
       makeAgent({
@@ -32,6 +33,7 @@ describe('deriveActiveWork', () => {
       phase: 'tool',
       tool: 'Bash',
       title: 'Ship the release',
+      request: 'Can you ship the release?',
       excerpt: 'Writing the changelog',
       elapsedMs: 4000,
     })

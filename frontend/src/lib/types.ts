@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.7.0'
+export const SCHEMA_VERSION = '1.8.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -46,6 +46,7 @@ export interface AgentSnapshot {
   last_remote_command?: string | null
   last_remote_command_at?: string | null
   task_title?: string | null
+  task_request?: string | null
   task_excerpt?: string | null
   compacting: boolean
   memory_files: number

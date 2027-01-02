@@ -24,12 +24,12 @@ SECRET_RE = re.compile(
 )
 
 
-def redact_command(command: Any) -> str:
+def redact_command(command: Any, limit: int = COMMAND_MAX) -> str:
     cleaned = SECRET_RE.sub(lambda match: f"{match.group(1)}=***", str(command or ""))
     cleaned = " ".join(cleaned.split())
-    if len(cleaned) <= COMMAND_MAX:
+    if len(cleaned) <= limit:
         return cleaned
-    return cleaned[: COMMAND_MAX - 1] + "…"
+    return cleaned[: limit - 1] + "…"
 
 
 def _local_day_start_epoch() -> float:

@@ -4,7 +4,7 @@
 
 Base URL: `http://localhost:8000` (Docker: `${BACKEND_PORT:-8000}`)
 Auth: none. Trusted-LAN / VPN deployment only. Telemetry is **read-only** (GET + WebSocket); the single write route is `PATCH /api/ui-state`, which stores the dashboard's own UI preferences (aliases, theme, dismissed notices) in a dashboard-owned JSON file — never NanoClaw data.
-Schema version: `1.7.0`
+Schema version: `1.8.0`
 
 ## OpenAPI spec
 
@@ -40,7 +40,7 @@ response. This file is the source of truth for the WebSocket protocol.
 
 ### GET /health
 
-Returns `{ "status": "ok" | "degraded", "source": "live" | "mock" | "unavailable", "schema_version": "1.7.0" }`.
+Returns `{ "status": "ok" | "degraded", "source": "live" | "mock" | "unavailable", "schema_version": "1.8.0" }`.
 `degraded` means `NANOCLAW_ENABLED=true` but the nanoclaw source could not be opened; it never silently falls back to mock data.
 
 ### GET /api/state
@@ -60,11 +60,11 @@ Clients are read-only; inbound frames are ignored.
 **Frames**
 
 ```json
-{ "type": "snapshot", "schema_version": "1.7.0", "data": { "...": "DashboardSnapshot" } }
+{ "type": "snapshot", "schema_version": "1.8.0", "data": { "...": "DashboardSnapshot" } }
 ```
 
 ```json
-{ "type": "activity", "schema_version": "1.7.0", "event": {
+{ "type": "activity", "schema_version": "1.8.0", "event": {
   "id": "uuid",
   "timestamp": "2026-12-31T10:00:00Z",
   "kind": "message | response | tool | delivery | approval | question | error | system",
@@ -89,11 +89,11 @@ Clients are read-only; inbound frames are ignored.
 
 | Field | Description |
 |---|---|
-| `schema_version` | `"1.7.0"` |
+| `schema_version` | `"1.8.0"` |
 | `generated_at` | Server UTC ISO timestamp |
 | `source` | `{ mode: "live" \| "mock" \| "unavailable", ok: boolean, detail: string }` |
 | `instance` | `{ name, version, hostname, platform, upgrade_version, upgrade_at, schema_version, onecli_versions{name: version} }` — `version` from package.json, `upgrade_version` from `data/upgrade-state.json`, `schema_version` from `v2.db.schema_version` |
-| `agents[]` | Per-agent: `id, label, folder, provider, model, state, active, phase, liveness, container_status, heartbeat_age_ms, current_tool, tool_elapsed_ms, context_tokens, context_limit, context_percent, tokens_today{input,output,cache_read,cache_write,total}, cost_today_usd, activity_count, last_active, session_id, skills[], primary, effort, mcp_servers[], mounts[], remote_commands_today, remote_denied_today, last_remote_command, last_remote_command_at, task_title, task_excerpt, compacting, memory_files, memory_updated_at, scheduled_pending, next_wake_at, recurring_tasks, retries, config_drift` |
+| `agents[]` | Per-agent: `id, label, folder, provider, model, state, active, phase, liveness, container_status, heartbeat_age_ms, current_tool, tool_elapsed_ms, context_tokens, context_limit, context_percent, tokens_today{input,output,cache_read,cache_write,total}, cost_today_usd, activity_count, last_active, session_id, skills[], primary, effort, mcp_servers[], mounts[], remote_commands_today, remote_denied_today, last_remote_command, last_remote_command_at, task_title, task_request, task_excerpt, compacting, memory_files, memory_updated_at, scheduled_pending, next_wake_at, recurring_tasks, retries, config_drift` |
 | `topology.channels[]` | `{ id, label, count, agent_ids[], active_agents, policy, open, is_group, instance }` — messaging chat counts aggregated per channel type; `policy` is the most permissive `unknown_sender_policy` seen (`strict \| request_approval \| public`), `open` = public |
 | `topology.edges[]` | `{ source, target }` — agent-to-agent destinations |
 | `usage` | `{ tokens_today, cost_today_usd, cost_complete, peak_context_percent, unknown_models[], pricing_note, by_model[{model, tokens, cost_usd}] }` |
@@ -103,7 +103,7 @@ Clients are read-only; inbound frames are ignored.
 | `exposure` | `{ unregistered_total, unregistered_recent_24h, unregistered_messages, unregistered[{ channel, subject, reason, messages, first_seen, last_seen }], open_channels[], owners, admins, users, dm_mappings, memberships }` — unknown senders (`unregistered_senders`), open channels, roles/users (`user_roles`, `users`, `user_dms`, `agent_group_members`) |
 | `pending[]` | Every queue waiting on a human: `{ id, kind: "approval" \| "question" \| "channel" \| "sender", title, detail, agent_id?, source?, subject?, created_at?, expires_at?, options[] }`. Read from `pending_approvals`, `pending_questions`, `pending_channel_approvals` and `pending_sender_approvals`; newest first. `subject` carries the requester handle/channel name (masked on the wall, full only inside the on-demand dialog); `options` are the available choices for questions. |
 
-`agents[].task_title` is the newest OpenCode `session.title`; `task_excerpt` the newest `text` part of the current message (≤140 chars); `compacting` when a `compaction` part belongs to that message; `memory_files` / `memory_updated_at` count `groups/<folder>/memory/**`. `agents[].mcp_servers` lists **server names only** from `container_configs.mcp_servers` (the env blocks hold credentials and are never read). `mounts` are container-side paths from `additional_mounts` (host paths are never exposed). `remote_*` fields summarise the ssh-mcp `audit.log` (allow/deny counts today, last command redacted and truncated).
+`agents[].task_title` is the newest OpenCode `session.title`; `task_request` is the newest wake-triggering `messages_in` row across the agent's sessions (task and agent-to-agent asks included; accumulated `trigger=0` context excluded), unwrapped from JSON envelopes, credential-redacted and ≤140 chars; `task_excerpt` is the newest assistant part (tool input summary, assistant text or reasoning, ≤140 chars); `compacting` when a `compaction` part belongs to that message; `memory_files` / `memory_updated_at` count `groups/<folder>/memory/**`. `agents[].mcp_servers` lists **server names only** from `container_configs.mcp_servers` (the env blocks hold credentials and are never read). `mounts` are container-side paths from `additional_mounts` (host paths are never exposed). `remote_*` fields summarise the ssh-mcp `audit.log` (allow/deny counts today, last command redacted and truncated).
 
 `state` values: `running | idle | error | spinning_up | unknown` (`running` means the agent is actively working on a turn). Each agent also carries `active` (boolean), `phase` (`tool | thinking | responding | null`), `current_tool` and `tool_elapsed_ms`; these are derived from the session heartbeat, `processing_ack` claims and live OpenCode turn parts. `liveness` values: `alive | stale | unknown`.
 `agent.primary` marks agents wired to at least one messaging channel (the frontend uses them as the routing-flow root layer).

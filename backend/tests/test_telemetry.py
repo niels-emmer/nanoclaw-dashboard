@@ -27,7 +27,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.7.0"
+    assert snap["schema_version"] == "1.8.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -56,10 +56,12 @@ def test_mock_source_runs_concurrent_tasks():
         for agent in active:
             assert agent["phase"] in ("tool", "thinking", "responding")
             assert agent["task_title"]
+            assert agent["task_request"]
         peak = max(peak, len(active))
     assert peak >= 2
     idle = [a for a in snap["agents"] if not a["active"]]
     assert all(a["task_title"] is None for a in idle)
+    assert all(a["task_request"] is None for a in idle)
 
 
 @pytest.mark.asyncio
@@ -143,6 +145,7 @@ def test_live_source_snapshot(tmp_path: Path):
     hygiene_alert_ids = {a["id"] for a in snap["alerts"] if a["kind"] == "hygiene"}
     assert {"backup-stale", "circuit-breaker", "config-drift"} <= hygiene_alert_ids
     assert agents["ag-main"]["task_title"] == "Fix the release workflow"
+    assert agents["ag-main"]["task_request"] is None
     assert agents["ag-main"]["task_excerpt"] == "Working on the release notes"
     assert agents["ag-main"]["compacting"] is False
     assert agents["ag-main"]["memory_files"] == 1
@@ -195,6 +198,47 @@ def test_live_source_agent_messages_and_activity(tmp_path: Path):
 
     msgs = source.agent_messages("ag-main")
     assert any(m["content"] == "Hello live agent" for m in msgs)
+    agent = {a["id"]: a for a in source.snapshot()["agents"]}["ag-main"]
+    assert agent["task_request"] == "Hello live agent"
+
+
+def test_live_source_task_request_uses_latest_triggered_row(tmp_path: Path):
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    session_dir = root / "data" / "v2-sessions" / "ag-main" / "sess-1"
+    conn = sqlite3.connect(session_dir / "inbound.db")
+    conn.execute("ALTER TABLE messages_in ADD COLUMN trigger INTEGER NOT NULL DEFAULT 1")
+    conn.execute(
+        "INSERT INTO messages_in (id, seq, kind, timestamp, status, tries, channel_type, content, source_session_id, trigger) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("m-old", 1, "chat", "2027-01-02T10:00:00Z", "completed", 0, "whatsapp", "{\"text\":\"Older request\"}", None, 1),
+    )
+    conn.execute(
+        "INSERT INTO messages_in (id, seq, kind, timestamp, status, tries, channel_type, content, source_session_id, trigger) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "m-new",
+            2,
+            "chat",
+            "2027-01-02T10:05:00Z",
+            "pending",
+            0,
+            "matrix",
+            "{\"text\":\"  Please check the deploy\\n with token=secret123  \"}",
+            None,
+            1,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO messages_in (id, seq, kind, timestamp, status, tries, channel_type, content, source_session_id, trigger) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("m-ctx", 3, "chat", "2027-01-02T10:06:00Z", "pending", 0, "matrix", "accumulated only", None, 0),
+    )
+    conn.commit()
+    conn.close()
+
+    source = NanoclawSource(live_settings(root))
+    agent = {a["id"]: a for a in source.snapshot()["agents"]}["ag-main"]
+    assert agent["task_request"] == "Please check the deploy with token=***"
 
 
 def test_schema_guard_rejects_missing_table(tmp_path: Path):

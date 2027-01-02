@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **Latest request on active work (schema 1.8.0)** — `AgentSnapshot.task_request`
+  carries the newest wake-triggering `messages_in` row across an agent's sessions
+  (`trigger = 1`; task and agent-to-agent asks included, accumulated context
+  excluded), unwrapped from JSON envelopes, credential-redacted and bounded to
+  140 chars. The Active work card uses it as the muted byline (falling back to
+  the session title when no request exists); the Agent sheet's **Working on**
+  block leads with it above the live excerpt. Mock profiles carry the same
+  field. See ADR 0052.
 - **Routing flow: direct same-column links** — a connection between two agents
   stacked in the same column (e.g. mr-vibecoder ↔ Frontend Engineer on the live
   hosts) used to leave the card, run out to the top/bottom lane and come back in

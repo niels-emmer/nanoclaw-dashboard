@@ -23,9 +23,10 @@ describe('ActiveWork', () => {
     expect(screen.getByText('1 active')).toBeInTheDocument()
     expect(screen.getByText('Marvin')).toBeInTheDocument()
     expect(screen.getByText('Bash')).toBeInTheDocument()
-    // The live excerpt (when present) is the main line; the session title sits beneath.
+    // The live excerpt (when present) is the main line; the latest request sits beneath.
     expect(screen.getByText('Checking the weekly draft before publishing')).toBeInTheDocument()
-    expect(screen.getByText('Ship the AISI log update')).toBeInTheDocument()
+    expect(screen.getByText('Can you check the weekly draft before publishing?')).toBeInTheDocument()
+    expect(screen.queryByText('Ship the AISI log update')).not.toBeInTheDocument()
     expect(screen.queryByText('Sleepy')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Marvin: Bash/ }))
@@ -43,6 +44,7 @@ describe('ActiveWork', () => {
             phase: 'thinking',
             current_tool: null,
             task_title: null,
+            task_request: null,
             task_excerpt: null,
           }),
           makeAgent({
@@ -52,6 +54,7 @@ describe('ActiveWork', () => {
             phase: 'responding',
             current_tool: null,
             task_title: null,
+            task_request: null,
             task_excerpt: null,
           }),
         ]}

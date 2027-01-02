@@ -57,6 +57,7 @@ CLAIM_ACTIVE_MS = 120_000
 CLAIM_GRACE_MS = 60_000
 ERROR_STATE_TTL_S = 120
 HISTORY_LIMIT = 30
+REQUEST_MAX = 140
 
 
 def channel_label(channel_type: Optional[str]) -> str:
@@ -137,6 +138,9 @@ class SessionWatcher:
         self._metrics: Optional[dict] = None
         self._metrics_day = ""
         self._attachments: Dict[str, int] = {}
+        self._latest_inbound_row: Optional[dict] = None
+        self._latest_inbound_mtime = -1.0
+        self._latest_inbound_loaded = False
 
     def _conn(self, db: Path) -> sqlite3.Connection:
         conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0)
@@ -416,6 +420,40 @@ class SessionWatcher:
             if ts is not None:
                 ages.append(max(0, int(now_ms - ts * 1000)))
         return min(ages) if ages else None
+
+    def latest_inbound(self) -> Optional[dict]:
+        """Newest wake-triggering inbound row, mtime-cached.
+
+        Falls back to the newest row on older schemas without `trigger`.
+        """
+        if not self.inbound_path.is_file():
+            return None
+        mtime = self._stat_mtime(self.inbound_path)
+        if self._latest_inbound_loaded and mtime == self._latest_inbound_mtime:
+            return self._latest_inbound_row
+        row: Optional[dict] = None
+        try:
+            conn = self._conn(self.inbound_path)
+            try:
+                try:
+                    found = conn.execute(
+                        "SELECT id, seq, timestamp, kind, channel_type, content, source_session_id "
+                        "FROM messages_in WHERE trigger = 1 ORDER BY seq DESC LIMIT 1"
+                    ).fetchone()
+                except sqlite3.OperationalError:
+                    found = conn.execute(
+                        "SELECT id, seq, timestamp, kind, channel_type, content, source_session_id "
+                        "FROM messages_in ORDER BY seq DESC LIMIT 1"
+                    ).fetchone()
+                row = dict(found) if found is not None else None
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError:
+            row = None
+        self._latest_inbound_row = row
+        self._latest_inbound_mtime = mtime
+        self._latest_inbound_loaded = True
+        return row
 
     def recent_rows(self, limit: int = 4) -> Tuple[List[dict], List[dict]]:
         inbound: List[dict] = []
@@ -834,6 +872,26 @@ class NanoclawSource(TelemetrySource):
             return None
         return next((s for s in self._sessions if s["id"] == sid), None)
 
+    @staticmethod
+    def _task_request_for_agent(watchers: List[SessionWatcher]) -> Optional[str]:
+        latest_row: Optional[dict] = None
+        latest_ts = ""
+        for watcher in watchers:
+            row = watcher.latest_inbound()
+            if not row:
+                continue
+            ts = normalize_timestamp(row.get("timestamp")) or ""
+            if latest_row is None or ts >= latest_ts:
+                latest_row = row
+                latest_ts = ts
+        if latest_row is None:
+            return None
+        content = extract_text(latest_row.get("content"))
+        if not content:
+            return None
+        text = redact_command(content, limit=REQUEST_MAX)
+        return text or None
+
     def _build_agent(self, group: dict, primary: set[str], now: float) -> dict:
         gid = group["id"]
         cfg = self._configs.get(gid) or {}
@@ -954,6 +1012,7 @@ class NanoclawSource(TelemetrySource):
             "last_remote_command": audit.get("last_command"),
             "last_remote_command_at": audit.get("last_command_at"),
             "task_title": oc.get("task_title"),
+            "task_request": self._task_request_for_agent(agent_watchers),
             "task_excerpt": oc.get("excerpt"),
             "compacting": bool(oc.get("compacting")),
             "memory_files": memory["files"],

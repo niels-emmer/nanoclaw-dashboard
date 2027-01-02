@@ -40,6 +40,7 @@ function sameItem(a: ActiveWorkItem, b: ActiveWorkItem): boolean {
     a.phase === b.phase &&
     a.tool === b.tool &&
     a.title === b.title &&
+    a.request === b.request &&
     a.excerpt === b.excerpt &&
     a.elapsedMs === b.elapsedMs
   )
@@ -115,11 +116,13 @@ function WorkCard({
           <RefreshCw className="text-success size-3 shrink-0 motion-safe:animate-spin" aria-hidden />
         )}
       </span>
-      {item.title || item.excerpt ? (
+      {item.title || item.excerpt || item.request ? (
         <span className="min-w-0">
-          <span className="block truncate text-xs font-medium">{item.excerpt ?? item.title}</span>
-          {item.excerpt && item.title && (
-            <span className="text-muted-foreground block truncate text-[11px]">{item.title}</span>
+          <span className="block truncate text-xs font-medium">{item.excerpt ?? item.title ?? item.request}</span>
+          {(item.request ?? (item.excerpt && item.title ? item.title : null)) && (
+            <span className="text-muted-foreground block truncate text-[11px]">
+              {item.request ?? item.title}
+            </span>
           )}
         </span>
       ) : null}

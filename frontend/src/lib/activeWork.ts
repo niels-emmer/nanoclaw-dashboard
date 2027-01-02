@@ -24,6 +24,7 @@ export interface ActiveWorkItem {
   phase: WorkPhase
   tool: string | null
   title: string | null
+  request: string | null
   excerpt: string | null
   elapsedMs: number | null
 }
@@ -69,6 +70,7 @@ export function deriveActiveWork(agents: AgentSnapshot[]): ActiveWorkItem[] {
     const phase: WorkPhase = agent.phase === 'tool' || agent.phase === 'responding' ? agent.phase : 'thinking'
     const tool = phase === 'tool' ? agent.current_tool ?? null : null
     const taskTitle = agent.task_title?.trim() || null
+    const taskRequest = agent.task_request?.trim() || null
     const taskExcerpt = agent.task_excerpt?.trim() || null
     items.push({
       id: agent.id,
@@ -77,6 +79,7 @@ export function deriveActiveWork(agents: AgentSnapshot[]): ActiveWorkItem[] {
       phase,
       tool,
       title: taskTitle ?? taskExcerpt,
+      request: taskRequest,
       excerpt: taskTitle && taskExcerpt && taskExcerpt !== taskTitle ? taskExcerpt : null,
       elapsedMs: phase === 'tool' ? agent.tool_elapsed_ms ?? null : null,
     })

@@ -112,6 +112,7 @@ class MockSource(TelemetrySource):
                 "tool_started": time.time() - 3000 if agent_id == primary else None,
                 "ticks_left": 4 if agent_id == primary else 0,
                 "task_title": TASKS[0][0] if agent_id == primary else None,
+                "task_request": "Can you summarise the release notes for the wallboard?" if agent_id == primary else None,
                 "task_excerpt": TASKS[0][1] if agent_id == primary else None,
                 "activity_count": self._rng.randint(2, 18),
                 "last_active": utc_now_iso(),
@@ -293,6 +294,7 @@ class MockSource(TelemetrySource):
             tool_started=now,
             ticks_left=self._rng.randint(3, 6),
             task_title=title,
+            task_request=f"Please {title[:1].lower()}{title[1:]}",
             task_excerpt=excerpt,
         )
 
@@ -304,6 +306,7 @@ class MockSource(TelemetrySource):
             tool_started=None,
             ticks_left=0,
             task_title=None,
+            task_request=None,
             task_excerpt=None,
         )
 
@@ -473,6 +476,7 @@ class MockSource(TelemetrySource):
                     "last_remote_command": "docker logs --tail 60 mcp-todolist" if agent_id == primary else None,
                     "last_remote_command_at": utc_now_iso() if agent_id == primary else None,
                     "task_title": state.get("task_title"),
+                    "task_request": state.get("task_request"),
                     "task_excerpt": state.get("task_excerpt"),
                     "compacting": False,
                     "scheduled_pending": 2 if agent_id == primary else 0,
