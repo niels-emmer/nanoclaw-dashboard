@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RoutingFlow } from './RoutingFlow'
 import { makeActivity, makeAgent, makeSnapshot } from '@/test/fixtures'
 
@@ -51,6 +51,53 @@ describe('RoutingFlow', () => {
     render(<RoutingFlow snapshot={snapshot} activities={[]} selectedAgentId={null} onAgentSelect={vi.fn()} />)
     expect(screen.getByText('No agents reported')).toBeInTheDocument()
     expect(screen.getByText('central database not found: v2.db')).toBeInTheDocument()
+  })
+})
+
+describe('RoutingFlow compact (below lg) viewport', () => {
+  const originalMatchMedia = window.matchMedia
+
+  const setCompact = (compact: boolean) => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: compact && query.includes('max-width'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia
+  }
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia
+  })
+
+  const renderFlow = () => {
+    const { container } = render(
+      <RoutingFlow snapshot={makeSnapshot()} activities={[]} selectedAgentId={null} onAgentSelect={vi.fn()} />,
+    )
+    return container.querySelector('[class*="bg-muted/20"]') as HTMLElement
+  }
+
+  it('draws the flow at a legible fixed scale and pans horizontally', () => {
+    setCompact(true)
+    const viewport = renderFlow()
+    expect(viewport.className).toContain('overflow-x-auto')
+    expect(Number.parseInt(viewport.style.height)).toBeGreaterThan(0)
+    const canvas = viewport.firstElementChild as HTMLElement
+    expect(canvas.style.transform).toContain('scale(0.9)')
+  })
+
+  it('keeps the fit-to-box viewport on desktop widths', () => {
+    setCompact(false)
+    const viewport = renderFlow()
+    expect(viewport.className).toContain('flex-1')
+    expect(viewport.className).not.toContain('overflow-x-auto')
+    expect(viewport.style.height).toBe('')
+    const canvas = viewport.firstElementChild as HTMLElement
+    expect(canvas.style.transform).toContain('scale(1)')
   })
 })
 

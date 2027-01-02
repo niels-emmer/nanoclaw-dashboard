@@ -3,7 +3,8 @@
 The dashboard is a read-only observability wallboard for **NanoClaw**: a FastAPI
 backend streams a state snapshot + activity events over WebSocket, and a
 Vite + React + TypeScript single-page app renders a 1080p single-screen display
-with an on-demand Operations view.
+with an on-demand Operations view. Below 1024 px wide the same components stack
+into a scrollable single column (see [Responsive fallback](#responsive-fallback-below-lg)).
 
 ## Data flow
 
@@ -87,6 +88,14 @@ renders synthetic data and labels the UI “Mock data”.
 6. Edge routing: endpoints attach to per-side ports spread across the node edge. Adjacent-column edges stay inside the shared gutter as short S-curves (forward solid, backward dotted: source left side → target right side); edges spanning columns route orthogonally through free horizontal gaps between rows (falling back to an outer lane); same-column edges loop out to the left gutter. No path crosses a node rectangle.
 7. Activity pulses: each `ActivityEvent` carries `source_node` / `target_node`; only the matching edge (either direction) is highlighted, tool events pulse the agent node only. HTML nodes sit over an SVG edge layer in the same scaled coordinate space (ResizeObserver).
 
+### Responsive fallback (below `lg`)
+
+- Widths ≥ 1024 px are the wallboard: `index.css` pins `html/body/#root` to `height: 100%` with `body { overflow: hidden }`, `App` is a fixed-height flex column and `main` is the 3:2 grid. It never scrolls.
+- Below 1024 px a `@media (max-width: 1023.98px)` rule in `index.css` lifts that lock (`height: auto`, `body { min-height: 100dvh; overflow-y: auto }`) and the same cards stack in one scrollable column.
+- `RoutingFlow` detects the breakpoint (`matchMedia('(max-width: 1023.98px)')`) and draws its canvas at a fixed `0.9` scale with the viewport height set to the scaled layout height and `overflow-x: auto`, so the flow pans horizontally at a legible size instead of shrinking to the 0.35 minimum fit.
+- `ActivityFeed` is capped at `70dvh` on those widths and keeps scrolling inside its `ScrollArea`.
+- ≥ 1024 px takes the unchanged fit-to-box branch (`scale = clamp(width/layout.width, height/layout.height, 0.35 … 1.12)`), so TV rendering is unaffected.
+
 ### Design system
 
 - Flat surfaces: solid `card` background, 1px border, no gradients/glows.
@@ -120,4 +129,4 @@ renders synthetic data and labels the UI “Mock data”.
 
 - Backend: `pytest` — app routes/origins, WS frames, mock source, live source against a synthetic nanoclaw fixture (SQLite + JSONL + logs), schema guard, usage tracker, log tailer, pricing/security, backup library + CLI.
 - Frontend: `vitest` — flow layout, routing flow, activity feed filters, consecutive-repeat activity grouping, activity aliases (hook, feed substitution, dialog editor, host sync), header, attention banner, theme hook (including host sync).
-- Manual/browser verification: run the demo mock profile and check light/dark at 1920×1080 and 1280×720.
+- Manual/browser verification: run the demo mock profile and check light/dark at 1920×1080 and 1280×720; also check a phone viewport (e.g. 390×844) for the scrolling fallback (page scrolls, flow pans horizontally, feed stays capped, no horizontal page overflow).

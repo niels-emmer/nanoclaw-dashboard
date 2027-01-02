@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -8,6 +8,25 @@ import { cn } from '@/lib/utils'
 import { computeFlowLayout, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
 import { formatDuration, formatPercent, formatShortModel } from '@/lib/format'
 import type { ActivityEvent, AgentSnapshot, DashboardSnapshot } from '@/lib/types'
+
+// Below the lg breakpoint (1024px) the wallboard becomes a scrolling column and
+// the flow is drawn at a legible fixed scale that can be panned horizontally.
+const COMPACT_QUERY = '(max-width: 1023.98px)'
+const COMPACT_SCALE = 0.9
+
+function useCompactViewport() {
+  const [compact, setCompact] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches,
+  )
+  useEffect(() => {
+    const media = window.matchMedia(COMPACT_QUERY)
+    const update = () => setCompact(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return compact
+}
 
 interface Props {
   snapshot: DashboardSnapshot
@@ -43,6 +62,7 @@ function legendDot(color: string, label: string) {
 export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSelect }: Props) {
   const layout = useMemo(() => computeFlowLayout(snapshot), [snapshot])
   const { ref, width, height } = useElementSize<HTMLDivElement>()
+  const compact = useCompactViewport()
   const agentMap = useMemo(() => new Map(snapshot.agents.map((a) => [a.id, a])), [snapshot.agents])
   const channelMap = useMemo(() => new Map(snapshot.topology.channels.map((c) => [c.id, c])), [snapshot.topology.channels])
 
@@ -72,11 +92,15 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
     return { activeNodes: nodes, hotEdgeIds: edges }
   }, [activities, snapshotTime, layout.edges])
 
-  const scale = width > 0 && height > 0 ? Math.max(0.35, Math.min(width / layout.width, height / layout.height, 1.12)) : 1
+  const scale = compact
+    ? COMPACT_SCALE
+    : width > 0 && height > 0
+      ? Math.max(0.35, Math.min(width / layout.width, height / layout.height, 1.12))
+      : 1
   const scaledW = layout.width * scale
   const scaledH = layout.height * scale
   const offsetX = Math.max(0, (width - scaledW) / 2)
-  const offsetY = Math.max(0, (height - scaledH) / 2)
+  const offsetY = compact ? 0 : Math.max(0, (height - scaledH) / 2)
 
   const renderNode = (node: FlowNode) => {
     if (node.kind === 'channel') {
@@ -203,7 +227,14 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
           {legendDot('bg-destructive', 'Error')}
         </div>
       </CardHeader>
-      <div ref={ref} className="bg-muted/20 relative min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={ref}
+        className={cn(
+          'bg-muted/20 relative min-h-0 overflow-hidden',
+          compact ? 'flex-none overflow-x-auto overflow-y-hidden' : 'flex-1',
+        )}
+        style={compact ? { height: hasAgents ? Math.round(scaledH) : 120 } : undefined}
+      >
         {hasAgents ? (
           <div
             className="absolute top-0 left-0"

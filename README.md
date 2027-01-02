@@ -8,7 +8,8 @@
 
 > Read-only, single-screen 1080p wallboard for NanoClaw: see what your agents
 > are doing right now, who is delegating to whom, what it costs, and what needs
-> attention — in light or dark.
+> attention — in light or dark. Below 1024 px wide it falls back to a scrollable
+> single-column layout, so it also works on a phone or portrait tablet.
 
 **Live demo:** <https://nanoclaw-dashboard-demo.macjuu.com> — the demo mock
 profile with synthetic data, kept in sync with the latest green `main`.
@@ -200,7 +201,12 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 ## Usage
 
 - **Display mode** (default): 1080p wallboard with the routing flow and live
-  activity feed. Click an agent or feed item to inspect it. Consecutive
+  activity feed. Below 1024 px wide (phone, portrait tablet) the page switches
+  to a scrollable single column — the routing flow renders at a readable fixed
+  scale (`0.9`) and pans horizontally instead of shrinking to fit, and the feed
+  is capped at `70dvh` with its own scroll. Widescreen displays (≥ 1024 px,
+  including 1080p and 720p TVs) keep the fixed, never-scrolling layout.
+  Click an agent or feed item to inspect it. Consecutive
   identical feed entries are collapsed into one row suffixed with `(nn)` (the
   run length); an intervening different entry starts a new run. In a feed item's
   dialog, **Add alias** replaces every message with that exact text in the live
@@ -353,7 +359,8 @@ bash scripts/check-readme.sh
   tests and the README check on every push and PR; the Security workflow runs
   `pip-audit`, `npm audit --audit-level=high` and TruffleHog secret scanning.
 - Browser QA is done manually with Playwright against the demo profile at
-  1920×1080 and 1280×720 in both themes.
+  1920×1080 and 1280×720 in both themes; below 1024 px check a phone viewport
+  (e.g. 390×844) for page scroll, flow panning and the capped feed.
 
 ## Deployment
 
