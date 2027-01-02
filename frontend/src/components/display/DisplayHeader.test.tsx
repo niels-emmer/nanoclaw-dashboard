@@ -31,6 +31,7 @@ describe('DisplayHeader', () => {
     expect(onOpenOps).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /toggle light or dark/i }))
     expect(onToggleTheme).toHaveBeenCalled()
+    expect(screen.getByText('wake in 35m')).toBeInTheDocument()
     const decisions = screen.getByRole('button', { name: /decisions/i })
     expect(decisions).toHaveTextContent('3')
     fireEvent.click(decisions)

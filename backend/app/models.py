@@ -1,4 +1,4 @@
-"""Canonical dashboard protocol models (schema 1.5.0).
+"""Canonical dashboard protocol models (schema 1.6.0).
 
 The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
 on-demand detail. frontend/src/lib/types.ts mirrors these models.
@@ -10,7 +10,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.5.0"
+SCHEMA_VERSION = "1.6.0"
 
 AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
 Liveness = Literal["alive", "stale", "unknown"]
@@ -65,6 +65,10 @@ class AgentSnapshot(BaseModel):
     compacting: bool = False
     memory_files: int = 0
     memory_updated_at: Optional[str] = None
+    scheduled_pending: int = 0
+    next_wake_at: Optional[str] = None
+    recurring_tasks: int = 0
+    retries: int = 0
 
 
 class ChannelBucket(BaseModel):
@@ -135,6 +139,19 @@ class PendingDecision(BaseModel):
     options: List[str] = Field(default_factory=list)
 
 
+class DeliverySummary(BaseModel):
+    delivered_today: int = 0
+    failed_today: int = 0
+    success_percent: Optional[float] = None
+    avg_latency_ms: Optional[float] = None
+    turns_today: int = 0
+    turn_p50_ms: Optional[float] = None
+    turn_p95_ms: Optional[float] = None
+    scheduled_pending: int = 0
+    recurring_tasks: int = 0
+    next_wake_at: Optional[str] = None
+
+
 class SourceStatus(BaseModel):
     mode: SourceMode
     ok: bool = True
@@ -182,6 +199,7 @@ class DashboardSnapshot(BaseModel):
     alerts: List[Alert] = Field(default_factory=list)
     pending: List[PendingDecision] = Field(default_factory=list)
     exposure: ExposureSummary = Field(default_factory=ExposureSummary)
+    delivery: DeliverySummary = Field(default_factory=DeliverySummary)
 
 
 class ActivityEvent(BaseModel):
@@ -198,6 +216,7 @@ class ActivityEvent(BaseModel):
     target_node: Optional[str] = None
     tool: Optional[str] = None
     duration_ms: Optional[int] = None
+    attachments: int = 0
 
 
 class LogLine(BaseModel):

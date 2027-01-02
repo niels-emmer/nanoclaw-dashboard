@@ -40,6 +40,21 @@ export function formatAgo(iso: string | null | undefined, now: number): string {
   return `${Math.floor(h / 24)}d ago`
 }
 
+/** Human-readable time until a future timestamp ("in 12m"), or "now" when passed. */
+export function formatUntil(iso: string | null | undefined, now: number): string {
+  if (!iso) return '—'
+  const then = Date.parse(iso)
+  if (Number.isNaN(then)) return '—'
+  const s = Math.round((then - now) / 1000)
+  if (s <= 0) return 'now'
+  if (s < 60) return `in ${s}s`
+  const m = Math.round(s / 60)
+  if (m < 60) return `in ${m}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `in ${h}h ${m % 60}m`
+  return `in ${Math.floor(h / 24)}d`
+}
+
 export function formatClock(now: number): string {
   return new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 }

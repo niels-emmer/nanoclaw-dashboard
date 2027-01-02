@@ -9,6 +9,7 @@ from app.models import (
     AgentSnapshot,
     Alert,
     DashboardSnapshot,
+    DeliverySummary,
     ExposureSummary,
     LogLine,
     PendingDecision,
@@ -20,7 +21,7 @@ from app.models import (
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "1.5.0"
+    assert SCHEMA_VERSION == "1.6.0"
 
 
 def test_frontend_types_match_backend_schema():
@@ -39,6 +40,7 @@ def test_frontend_types_match_backend_schema():
         AgentMessage,
         PendingDecision,
         ExposureSummary,
+        DeliverySummary,
         UnregisteredSender,
     ):
         for field_name in model.model_fields:

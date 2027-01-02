@@ -69,6 +69,11 @@ export function ActivityDialog({ event, aliases, onClose, onOpenAgent, onSetAlia
             tool: {event.tool} · status: {event.status}
           </p>
         )}
+        {event.attachments > 0 && (
+          <p className="text-muted-foreground text-xs">
+            {event.attachments} attachment{event.attachments === 1 ? '' : 's'}
+          </p>
+        )}
         {editing && (
           <form onSubmit={handleSubmit} className="space-y-2.5 rounded-lg border p-3">
             <div className="space-y-1">

@@ -27,7 +27,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.5.0"
+    assert snap["schema_version"] == "1.6.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -39,6 +39,9 @@ def test_mock_source_snapshot_and_stream():
     assert {item["kind"] for item in snap["pending"]} == {"approval", "question", "channel", "sender"}
     pending_alert = next(a for a in snap["alerts"] if a["kind"] == "pending")
     assert pending_alert["title"].startswith("4 decisions waiting")
+    assert snap["delivery"]["delivered_today"] == 42
+    assert snap["delivery"]["turn_p50_ms"] == 4200.0
+    assert snap["agents"][0]["scheduled_pending"] + 2 >= 2
 
 
 @pytest.mark.asyncio
@@ -566,3 +569,59 @@ def test_opencode_status_reader_marks_thinking_when_turn_is_open(tmp_path: Path)
     status = reader.status("ag-main")
     assert status["phase"] == "thinking"
     assert status["running_tool"] is False
+
+
+def test_delivery_and_schedule_metrics(tmp_path: Path):
+    from datetime import timedelta
+
+    root = make_nanoclaw_fixture(tmp_path / "nanoclaw")
+    session_dir = root / "data" / "v2-sessions" / "ag-main" / "sess-1"
+    now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+    sql_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    iso = now_dt.isoformat().replace("+00:00", "Z")
+    future = (now_dt + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+
+    conn = sqlite3.connect(session_dir / "inbound.db")
+    conn.execute("ALTER TABLE messages_in ADD COLUMN process_after TEXT")
+    conn.execute("ALTER TABLE messages_in ADD COLUMN recurrence TEXT")
+    conn.execute("ALTER TABLE messages_in ADD COLUMN series_id TEXT")
+    conn.execute(
+        "INSERT INTO messages_in VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("m-in-1", 9001, "task", iso, "pending", 0, "cli", "scheduled wake", None, future, "0 9 * * *", "task-1"),
+    )
+    conn.execute(
+        "INSERT INTO messages_in VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("m-in-2", 9002, "chat", iso, "completed", 2, "whatsapp", "retried", None, None, None, None),
+    )
+    conn.execute("INSERT INTO delivered VALUES (?, ?, ?, ?)", ("m-out-1", "p1", "delivered", sql_ts))
+    conn.execute("INSERT INTO delivered VALUES (?, ?, ?, ?)", ("m-out-2", "p2", "failed", sql_ts))
+    conn.commit()
+    conn.close()
+
+    oconn = sqlite3.connect(session_dir / "outbound.db")
+    out_ts = (now_dt - timedelta(seconds=2)).strftime("%Y-%m-%d %H:%M:%S")
+    oconn.execute(
+        "INSERT INTO messages_out VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ("m-out-1", 9001, None, out_ts, "chat", "whatsapp", "123", "hi"),
+    )
+    oconn.execute("INSERT INTO processing_ack VALUES (?, ?, ?)", ("m-in-1", "completed", sql_ts))
+    oconn.commit()
+    oconn.close()
+
+    source = NanoclawSource(live_settings(root))
+    snap = source.snapshot()
+    delivery = snap["delivery"]
+    assert delivery["delivered_today"] == 1
+    assert delivery["failed_today"] == 1
+    assert delivery["success_percent"] == 50.0
+    assert delivery["avg_latency_ms"] is not None and delivery["avg_latency_ms"] >= 0
+    assert delivery["turns_today"] == 1
+    assert delivery["turn_p50_ms"] is not None and delivery["turn_p50_ms"] >= 0
+    assert delivery["scheduled_pending"] == 1
+    assert delivery["recurring_tasks"] == 1
+    assert delivery["next_wake_at"] is not None
+    agent = {a["id"]: a for a in snap["agents"]}["ag-main"]
+    assert agent["scheduled_pending"] == 1
+    assert agent["recurring_tasks"] == 1
+    assert agent["retries"] == 1
+    assert agent["next_wake_at"] is not None

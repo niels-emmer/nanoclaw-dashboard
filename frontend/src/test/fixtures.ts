@@ -53,6 +53,10 @@ export function makeAgent(overrides: Partial<AgentSnapshot> = {}): AgentSnapshot
     compacting: false,
     memory_files: 12,
     memory_updated_at: '2026-12-31T09:50:00Z',
+    scheduled_pending: 2,
+    next_wake_at: '2026-12-31T10:35:00Z',
+    recurring_tasks: 3,
+    retries: 0,
     ...overrides,
   }
 }
@@ -75,7 +79,7 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.5.0',
+    schema_version: '1.6.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
     instance: overrides.instance ?? { name: 'NanoClaw', version: '2.1.25', hostname: 'office-pc', platform: 'linux' },
@@ -120,6 +124,18 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     },
     alerts: overrides.alerts ?? [],
     pending: overrides.pending ?? [],
+    delivery: overrides.delivery ?? {
+      delivered_today: 12,
+      failed_today: 1,
+      success_percent: 92.3,
+      avg_latency_ms: 820,
+      turns_today: 18,
+      turn_p50_ms: 4200,
+      turn_p95_ms: 19000,
+      scheduled_pending: 2,
+      recurring_tasks: 3,
+      next_wake_at: '2026-12-31T10:35:00Z',
+    },
     exposure: overrides.exposure ?? {
       unregistered_total: 0,
       unregistered_recent_24h: 0,
@@ -146,6 +162,7 @@ export function makeActivity(overrides: Partial<ActivityEvent> = {}): ActivityEv
     direction: 'in',
     status: 'info',
     agent_id: 'ag-marvin',
+    attachments: 0,
     ...overrides,
   }
 }

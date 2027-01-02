@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.5.0'
+export const SCHEMA_VERSION = '1.6.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -50,6 +50,10 @@ export interface AgentSnapshot {
   compacting: boolean
   memory_files: number
   memory_updated_at?: string | null
+  scheduled_pending: number
+  next_wake_at?: string | null
+  recurring_tasks: number
+  retries: number
 }
 
 export interface ChannelBucket {
@@ -118,6 +122,19 @@ export interface PendingDecision {
   options: string[]
 }
 
+export interface DeliverySummary {
+  delivered_today: number
+  failed_today: number
+  success_percent?: number | null
+  avg_latency_ms?: number | null
+  turns_today: number
+  turn_p50_ms?: number | null
+  turn_p95_ms?: number | null
+  scheduled_pending: number
+  recurring_tasks: number
+  next_wake_at?: string | null
+}
+
 export interface SourceStatus {
   mode: SourceMode
   ok: boolean
@@ -172,6 +189,7 @@ export interface DashboardSnapshot {
   alerts: Alert[]
   pending: PendingDecision[]
   exposure: ExposureSummary
+  delivery: DeliverySummary
 }
 
 export interface ActivityEvent {
@@ -188,6 +206,7 @@ export interface ActivityEvent {
   target_node?: string | null
   tool?: string | null
   duration_ms?: number | null
+  attachments: number
 }
 
 export interface AgentLogsResponse {

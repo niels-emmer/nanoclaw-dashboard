@@ -4,6 +4,16 @@
 
 ### Added
 
+- **Scheduling & delivery metrics (schema 1.6.0)** — per-day delivery summary
+  (`delivered_today`, `failed_today`, `success_percent`, `avg_latency_ms`),
+  turn latency (`turns_today`, `turn_p50_ms`, `turn_p95_ms` from
+  `processing_ack.status_changed` vs inbound timestamp), queued scheduled wakes
+  and recurring tasks (`messages_in.process_after` in the future, `recurrence`),
+  per-agent `scheduled_pending` / `next_wake_at` / `recurring_tasks` / `retries`,
+  per-event `attachments` count (session `inbox/` + `outbox/` dirs), and a header
+  wake chip when the next wake is within 60 minutes. Operations → Overview gains
+  a **Delivery & schedule today** card; AgentSheet shows scheduled, next wake
+  and retries; ActivityDialog shows the attachment count. See ADR 0045.
 - **What an agent is working on (schema 1.5.0)** — OpenCode `session.title`
   (`task_title`), the newest `text` part of the current message (`task_excerpt`,
   ≤140 chars), a `compacting` flag when a `compaction` part belongs to that

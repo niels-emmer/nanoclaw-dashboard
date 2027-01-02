@@ -30,7 +30,7 @@ frontend (React 19 + Tailwind v4 + shadcn/ui)
 ```
 
 Both the live source (`NANOCLAW_ENABLED=true`) and the mock source produce the
-same schema (`schema_version` `1.5.0`). If the live source cannot be opened, the
+same schema (`schema_version` `1.6.0`). If the live source cannot be opened, the
 backend serves an explicit `unavailable` snapshot — **it never silently shows
 mock data on a live display**. Mock mode (`NANOCLAW_ENABLED=false`) intentionally
 renders synthetic data and labels the UI “Mock data”.
@@ -68,6 +68,7 @@ renders synthetic data and labels the UI “Mock data”.
 - **Active/working state** combines signals: fresh session `.heartbeat` mtime (touched while a turn streams, ≤15 s), `processing_ack` claims (status `processing`, ≤120 s with freshness guard), live OpenCode turn parts (a `running` tool part, or an open assistant message → thinking/responding), and Claude `container_state` for the Claude provider. `state="running"` and `active=true` mean the agent is currently working; containers that are merely up are `idle`. Tool progress comes from opencode parts or `container_state`; OpenCode tool start/finish transitions also emit `tool` activity events. A `running` OpenCode tool part only counts when it belongs to the session's newest message: an interrupted/killed turn can leave an orphaned `running` part, and any newer message proves the agent moved past it. (A stale part in the newest message is still capped at 30 minutes.)
 - Stale-heartbeat alerts were removed: this nanoclaw runtime does not update `.heartbeat` continuously while idle, so alerts cover tool runs exceeding their declared timeout / 5 minutes instead.
 - Alerts: pending decisions (`kind: "pending"` — one summary alert counting approvals, questions and channel/sender requests), exposure (`kind: "exposure"` — open channel other than the local CLI, unknown senders active in the last 24 h), tool runs exceeding timeout or 5 minutes, context ≥85%, recent log errors, source degraded.
+- Scheduling/delivery: `SessionWatcher.metrics()` (cached until an inbound/outbound DB mtime changes) counts future `process_after` wakes, recurrence rows, retries (`tries > 0`), today's `delivered` rows (+ delivery latency vs `messages_out.timestamp`) and today's `processing_ack` turn latencies (p50/p95). Session `inbox/`/`outbox/` directories give per-message attachment counts.
 - Task state: `opencode_status.py` also reads the newest OpenCode `session.title` and the newest `text`/`compaction` parts of the current message (task title, ≤140-char excerpt, compacting flag); `source.py` counts `groups/<folder>/memory/**` files and serves the per-agent container log + latest `tool-output` excerpt on demand.
 - Capability surface: `container_configs.mcp_servers` contributes **server names only** (its env blocks hold literal credentials — never read them); `additional_mounts` contributes container paths only. `agents[].remote_*` summarises the ssh-mcp audit log, with obvious credential patterns redacted.
 - Pending decisions come from four tables: `pending_approvals` (status `pending`, incl. `expires_at`/`options_json`), `pending_questions` (question title + choice labels), `pending_channel_approvals` and `pending_sender_approvals` (envelope text unwrapped by `util.extract_text`).)
