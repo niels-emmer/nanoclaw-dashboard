@@ -4,59 +4,15 @@ import { DisplayHeader } from '@/components/display/DisplayHeader'
 import { AttentionBanner } from '@/components/display/AttentionBanner'
 import { RoutingFlow } from '@/components/display/RoutingFlow'
 import { ActivityFeed } from '@/components/display/ActivityFeed'
+import { ActivityDialog } from '@/components/display/ActivityDialog'
 import { AgentSheet } from '@/components/display/AgentSheet'
 import { OpsDialog } from '@/components/ops/OpsDialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAliases } from '@/hooks/useAliases'
 import { useDashboardStream } from '@/hooks/useDashboardStream'
 import { useNow } from '@/hooks/useNow'
 import { useTheme } from '@/hooks/useTheme'
-import { ACTIVITY_META } from '@/lib/activityMeta'
-import { formatTime } from '@/lib/format'
 import type { ActivityEvent } from '@/lib/types'
-
-function ActivityDialog({
-  event,
-  onClose,
-  onOpenAgent,
-}: {
-  event: ActivityEvent | null
-  onClose: () => void
-  onOpenAgent: (agentId: string) => void
-}) {
-  if (!event) return null
-  const meta = ACTIVITY_META[event.kind]
-  return (
-    <Dialog open={!!event} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <div className="flex items-center gap-2">
-            <Badge variant={event.kind === 'error' ? 'destructive' : 'secondary'}>{meta.label}</Badge>
-            <DialogTitle className="text-base">
-              {event.source} → {event.target}
-            </DialogTitle>
-          </div>
-          <DialogDescription className="font-mono text-xs">{formatTime(event.timestamp)}</DialogDescription>
-        </DialogHeader>
-        <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{event.summary}</p>
-        {event.tool && (
-          <p className="text-muted-foreground font-mono text-xs">
-            tool: {event.tool} · status: {event.status}
-          </p>
-        )}
-        {event.agent_id && (
-          <div className="flex justify-end">
-            <Button size="sm" variant="outline" onClick={() => onOpenAgent(event.agent_id!)}>
-              Open agent
-            </Button>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 function LoadingScreen() {
   return (
@@ -77,6 +33,7 @@ function LoadingScreen() {
 export default function App() {
   const { snapshot, activities, connection } = useDashboardStream()
   const { resolved, toggleTheme } = useTheme()
+  const { aliases, setAlias, removeAlias } = useAliases()
   const now = useNow(1000)
   const [opsOpen, setOpsOpen] = useState(false)
   const [opsTab, setOpsTab] = useState('overview')
@@ -115,7 +72,7 @@ export default function App() {
           selectedAgentId={selectedAgentId}
           onAgentSelect={(id) => setSelectedAgentId(id)}
         />
-        <ActivityFeed activities={activities} onSelect={(event) => setSelectedActivity(event)} />
+        <ActivityFeed activities={activities} aliases={aliases} onSelect={(event) => setSelectedActivity(event)} />
       </main>
 
       <AgentSheet
@@ -127,12 +84,16 @@ export default function App() {
       />
       <OpsDialog open={opsOpen} onOpenChange={setOpsOpen} snapshot={snapshot} tab={opsTab} onTabChange={setOpsTab} />
       <ActivityDialog
+        key={selectedActivity?.id ?? 'closed'}
         event={selectedActivity}
+        aliases={aliases}
         onClose={() => setSelectedActivity(null)}
         onOpenAgent={(id) => {
           setSelectedActivity(null)
           setSelectedAgentId(id)
         }}
+        onSetAlias={setAlias}
+        onRemoveAlias={removeAlias}
       />
     </div>
   )

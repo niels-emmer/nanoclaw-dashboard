@@ -48,10 +48,10 @@ nanoclaw-dashboard/
 ├── backend/tests/            # pytest: routes, WS, fixture-based live source, schema guard, backup
 ├── frontend/src/
 │   ├── components/ui/        # shadcn/ui primitives (button, card, badge, tabs, sheet, dialog, ...)
-│   ├── components/display/   # DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, AgentSheet
+│   ├── components/display/   # DisplayHeader, AttentionBanner, RoutingFlow, ActivityFeed, ActivityDialog, AgentSheet
 │   ├── components/ops/       # OpsDialog (Overview, Usage, Configuration, Logs, Backup)
-│   ├── hooks/                # useDashboardStream, useTheme, useFetchJson, useElementSize, useNow
-│   ├── lib/                  # flowLayout, types, format, channels, activityMeta, config, utils
+│   ├── hooks/                # useDashboardStream, useTheme, useAliases, useFetchJson, useElementSize, useNow
+│   ├── lib/                  # flowLayout, types, format, channels, activityMeta, aliases, config, utils
 │   ├── App.tsx / main.tsx / index.css  # shell + Tailwind v4 tokens (light/dark)
 │   └── test/                 # setup + fixtures
 ├── docs/                     # ARCHITECTURE, BACKUP, DEMO, decision-log, threat-models, screenshots

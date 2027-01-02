@@ -5,12 +5,14 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ACTIVITY_META, matchesFilter, type FeedFilter } from '@/lib/activityMeta'
+import { resolveAlias, type AliasMap } from '@/lib/aliases'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ActivityEvent } from '@/lib/types'
 
 interface Props {
   activities: ActivityEvent[]
+  aliases: AliasMap
   onSelect: (event: ActivityEvent) => void
 }
 
@@ -21,7 +23,7 @@ const FILTERS: Array<{ value: FeedFilter; label: string }> = [
   { value: 'alerts', label: 'Alerts' },
 ]
 
-export function ActivityFeed({ activities, onSelect }: Props) {
+export function ActivityFeed({ activities, aliases, onSelect }: Props) {
   const [filter, setFilter] = useState<FeedFilter>('all')
   const filtered = useMemo(
     () => activities.filter((event) => matchesFilter(event.kind, filter)).slice(0, 80),
@@ -106,7 +108,7 @@ export function ActivityFeed({ activities, onSelect }: Props) {
                         isError ? 'text-destructive' : 'text-foreground',
                       )}
                     >
-                      {event.summary}
+                      {resolveAlias(aliases, event.summary)}
                     </span>
                   </span>
                 </button>

@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Live activity message aliases** — select a recurring message in the live
+  activity feed and choose **Add alias** (next to **Open agent**) to replace
+  every occurrence of that exact message text with a short label in the stream.
+  Expanding a substituted message offers **Edit / remove alias** to change or
+  remove it. Aliases are stored in browser `localStorage` (`nanoclaw-aliases`);
+  no server write path, schema change or new dependency. See ADR 0037.
+
 - **Live working-state indicator (schema 1.2.0)** — `AgentSnapshot.active` +
   `phase` (`tool | thinking | responding`). The live source derives real work
   from heartbeats, `processing_ack` claims, Claude `container_state` and a new
