@@ -4,6 +4,16 @@
 
 ### Added
 
+- **What an agent is working on (schema 1.5.0)** — OpenCode `session.title`
+  (`task_title`), the newest `text` part of the current message (`task_excerpt`,
+  ≤140 chars), a `compacting` flag when a `compaction` part belongs to that
+  message, and the agent's memory size (`groups/<folder>/memory/**` count +
+  last update). New REST routes `GET /api/agents/{id}/logs` (per-agent
+  `logs/groups/<folder>/container.log*` tail) and
+  `GET /api/agents/{id}/tool-output` (first 400 chars of the newest OpenCode
+  tool-output file, credential-redacted). AgentSheet shows a **Working on**
+  block (title, excerpt, compacting badge), memory, a **Container log** tail and
+  **Latest tool output**. See ADR 0044.
 - **Exposure & access signals (schema 1.4.0)** — reads what is outside the wiring:
   `unregistered_senders` (count, recent-24h, message totals, per-sender rows),
   `messaging_groups.unknown_sender_policy` / `is_group` / `instance` (per-channel

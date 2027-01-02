@@ -137,6 +137,28 @@ async def agent_messages(
     return {"agent_id": agent_id, "messages": messages}
 
 
+@app.get("/api/agents/{agent_id}/logs")
+async def agent_logs(
+    agent_id: str,
+    request: Request,
+    limit: int = Query(default=200, ge=1, le=500),
+) -> dict:
+    _require_origin(request)
+    lines = telemetry_source.agent_logs(agent_id, limit=limit)
+    if lines is None:
+        raise HTTPException(status_code=404, detail="unknown agent")
+    return {"agent_id": agent_id, "lines": lines}
+
+
+@app.get("/api/agents/{agent_id}/tool-output")
+async def agent_tool_output(agent_id: str, request: Request) -> dict:
+    _require_origin(request)
+    output = telemetry_source.agent_tool_output(agent_id)
+    if output is None:
+        raise HTTPException(status_code=404, detail="no tool output")
+    return {"agent_id": agent_id, **output}
+
+
 def _require_write_request(request: Request) -> None:
     """Gate the single write route before the JSON body is parsed."""
     _require_origin(request)

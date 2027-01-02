@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { apiUrl } from '@/lib/config'
 import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { AgentMessage, AgentSnapshot } from '@/lib/types'
+import type { AgentLogsResponse, AgentMessage, AgentSnapshot, AgentToolOutput } from '@/lib/types'
 
 interface Props {
   agent: AgentSnapshot | null
@@ -34,6 +34,9 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
   const [messages, setMessages] = useState<AgentMessage[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [logLines, setLogLines] = useState<{ timestamp?: string | null; level: string; text: string }[]>([])
+  const [toolOutput, setToolOutput] = useState<AgentToolOutput | null>(null)
+  const [logsError, setLogsError] = useState<string | null>(null)
   const agentId = agent?.id ?? null
 
   useEffect(() => {
@@ -42,6 +45,26 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
     setLoading(true)
     setError(null)
     setMessages([])
+    setLogLines([])
+    setToolOutput(null)
+    setLogsError(null)
+    fetch(apiUrl(`/api/agents/${encodeURIComponent(agentId)}/logs?limit=60`), { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return (await res.json()) as AgentLogsResponse
+      })
+      .then((data) => setLogLines(data.lines))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setLogsError(err instanceof Error ? err.message : 'Could not load logs')
+      })
+    fetch(apiUrl(`/api/agents/${encodeURIComponent(agentId)}/tool-output`), { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return null
+        return (await res.json()) as AgentToolOutput
+      })
+      .then((data) => setToolOutput(data))
+      .catch(() => undefined)
     fetch(apiUrl(`/api/agents/${encodeURIComponent(agentId)}/messages?limit=50`), { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -109,7 +132,24 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
                   '—'
                 )}
               </Detail>
+              <Detail label="Memory">
+                {agent.memory_files} file{agent.memory_files === 1 ? '' : 's'}
+                {agent.memory_updated_at ? ` · ${formatAgo(agent.memory_updated_at, Date.now())}` : ''}
+              </Detail>
             </dl>
+
+            {(agent.task_title || agent.task_excerpt) && (
+              <div className="rounded-lg border p-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground text-xs uppercase tracking-wide">Working on</span>
+                  {agent.compacting && <Badge variant="warning">compacting</Badge>}
+                </div>
+                <p className="mt-0.5 text-sm font-medium">{agent.task_title ?? '—'}</p>
+                {agent.task_excerpt && (
+                  <p className="text-muted-foreground mt-1 text-sm break-words">{agent.task_excerpt}</p>
+                )}
+              </div>
+            )}
 
             <div>
               <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
@@ -211,6 +251,36 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
                 </ul>
               )}
             </div>
+
+            <div>
+              <h3 className="mb-2 text-sm font-medium">Container log</h3>
+              {logsError ? (
+                <p className="text-destructive text-sm">{logsError}</p>
+              ) : logLines.length === 0 ? (
+                <p className="text-muted-foreground text-sm">No container log lines.</p>
+              ) : (
+                <ul className="bg-muted/40 max-h-64 space-y-0.5 overflow-y-auto rounded-lg border p-2 font-mono text-[11px] leading-relaxed">
+                  {logLines.slice(-40).map((line, index) => (
+                    <li key={index} className={cn('break-words whitespace-pre-wrap', line.level === 'ERROR' && 'text-destructive')}>
+                      {line.timestamp ? `${line.timestamp} ` : ''}
+                      {line.level} {line.text}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {toolOutput && (
+              <div>
+                <h3 className="mb-2 text-sm font-medium">Latest tool output</h3>
+                <p className="text-muted-foreground mb-1 font-mono text-xs">
+                  {toolOutput.name} · {formatTime(toolOutput.timestamp)}
+                </p>
+                <pre className="bg-muted/40 overflow-x-auto rounded-lg border p-2 font-mono text-[11px] break-words whitespace-pre-wrap">
+                  {toolOutput.excerpt}
+                </pre>
+              </div>
+            )}
           </div>
         </ScrollArea>
       </SheetContent>

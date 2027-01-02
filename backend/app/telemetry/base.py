@@ -28,6 +28,14 @@ class TelemetrySource(ABC):
         """Recent conversation rows for one agent, or None when the agent is unknown."""
 
     @abstractmethod
+    def agent_logs(self, agent_id: str, limit: int = 200) -> Optional[List[dict]]:
+        """Recent per-agent container log lines, or None when the agent is unknown."""
+
+    @abstractmethod
+    def agent_tool_output(self, agent_id: str) -> Optional[dict]:
+        """Latest tool output for one agent, or None when unavailable."""
+
+    @abstractmethod
     def config_groups(self) -> List[dict]:
         ...
 
@@ -110,6 +118,12 @@ class UnavailableSource(TelemetrySource):
         return []
 
     def agent_messages(self, agent_id: str, limit: int = 50) -> Optional[List[dict]]:
+        return None
+
+    def agent_logs(self, agent_id: str, limit: int = 200) -> Optional[List[dict]]:
+        return None
+
+    def agent_tool_output(self, agent_id: str) -> Optional[dict]:
         return None
 
     def config_groups(self) -> List[dict]:
