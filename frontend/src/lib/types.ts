@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.6.0'
+export const SCHEMA_VERSION = '1.7.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -54,6 +54,7 @@ export interface AgentSnapshot {
   next_wake_at?: string | null
   recurring_tasks: number
   retries: number
+  config_drift: boolean
 }
 
 export interface ChannelBucket {
@@ -146,6 +147,10 @@ export interface InstanceInfo {
   version?: string | null
   hostname?: string | null
   platform?: string | null
+  upgrade_version?: string | null
+  upgrade_at?: string | null
+  schema_version?: number | null
+  onecli_versions: Record<string, string>
 }
 
 export interface SystemHealth {
@@ -159,6 +164,12 @@ export interface SystemHealth {
   active_sessions: number
   total_sessions: number
   uptime_seconds?: number | null
+  circuit_breaker_at?: string | null
+  breaker_attempt?: number | null
+  backup_at?: string | null
+  backup_age_days?: number | null
+  error_log_bytes: number
+  error_log_recent: number
 }
 
 export interface ModelUsage {

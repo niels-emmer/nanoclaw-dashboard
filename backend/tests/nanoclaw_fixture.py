@@ -23,6 +23,8 @@ def make_nanoclaw_fixture(root: Path) -> Path:
     db = sqlite3.connect(data / "v2.db")
     db.executescript(
         """
+        CREATE TABLE schema_version (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied TEXT NOT NULL);
+        INSERT INTO schema_version VALUES (17, 'core', '2026-01-01');
         CREATE TABLE agent_groups (id TEXT PRIMARY KEY, name TEXT, folder TEXT, agent_provider TEXT, created_at TEXT);
         INSERT INTO agent_groups VALUES ('ag-main', 'Marvin', 'main', 'claude', '2026-01-01');
         INSERT INTO agent_groups VALUES ('ag-worker', 'Researcher', 'researcher', 'claude', '2026-01-01');
@@ -213,6 +215,26 @@ def make_nanoclaw_fixture(root: Path) -> Path:
 
     (root / "logs" / "nanoclaw.log").write_text(
         "[10:00:00.000] INFO NanoClaw started\n[10:00:01.000] ERROR something broke\n"
+    )
+
+    # Hygiene files: breaker just tripped, old full backup, error log, upgrade state, versions.
+    (root / "data" / "circuit-breaker.json").write_text(
+        json.dumps({"attempt": 2, "timestamp": datetime.now(timezone.utc).isoformat()})
+    )
+    (root / "data" / "upgrade-state.json").write_text(
+        json.dumps({"version": "9.9.9", "updatedAt": "2026-07-04T10:15:37.418Z", "via": "setup"})
+    )
+    (root / "versions.json").write_text(json.dumps({"onecli-gateway": "1.45.0", "onecli-cli": "2.11.0"}))
+    backups = root / "data" / "backups"
+    backups.mkdir(parents=True, exist_ok=True)
+    backup = backups / "nanoclaw-backup-both-full-2026-01-01T00-00-00-000Z.tar.gz.enc"
+    backup.write_bytes(b"")
+    import os
+    old = time.time() - 30 * 86400
+    os.utime(backup, (old, old))
+    (root / "logs" / "nanoclaw.error.log").write_text("Error: boom\nINFO fine\n")
+    (root / "groups" / "main" / "container.json").write_text(
+        json.dumps({"provider": "claude", "model": "claude-other-model", "effort": "low", "skills": "all"})
     )
 
     # ssh-mcp audit log for the main session (today: 1 allow + 1 deny, plus an old one)

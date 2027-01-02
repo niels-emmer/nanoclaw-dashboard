@@ -57,6 +57,7 @@ export function makeAgent(overrides: Partial<AgentSnapshot> = {}): AgentSnapshot
     next_wake_at: '2026-12-31T10:35:00Z',
     recurring_tasks: 3,
     retries: 0,
+    config_drift: false,
     ...overrides,
   }
 }
@@ -79,10 +80,19 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.6.0',
+    schema_version: '1.7.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
-    instance: overrides.instance ?? { name: 'NanoClaw', version: '2.1.25', hostname: 'office-pc', platform: 'linux' },
+    instance: overrides.instance ?? {
+      name: 'NanoClaw',
+      version: '2.1.25',
+      hostname: 'office-pc',
+      platform: 'linux',
+      upgrade_version: '2.1.25',
+      upgrade_at: '2026-07-04T10:15:37.418Z',
+      schema_version: 17,
+      onecli_versions: { 'onecli-gateway': '1.45.0', 'onecli-cli': '2.11.0' },
+    },
     agents,
     topology: overrides.topology ?? {
       channels: [
@@ -121,6 +131,12 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
       active_sessions: 1,
       total_sessions: 2,
       uptime_seconds: 3600,
+      circuit_breaker_at: null,
+      breaker_attempt: null,
+      backup_at: '2026-12-30T01:00:00Z',
+      backup_age_days: 2.4,
+      error_log_bytes: 4096,
+      error_log_recent: 0,
     },
     alerts: overrides.alerts ?? [],
     pending: overrides.pending ?? [],

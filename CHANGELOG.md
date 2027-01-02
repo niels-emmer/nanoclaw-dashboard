@@ -4,6 +4,19 @@
 
 ### Added
 
+- **Instance hygiene (schema 1.7.0)** — reads `data/circuit-breaker.json`
+  (`circuit_breaker_at`, `breaker_attempt`), `data/upgrade-state.json`
+  (`upgrade_version`, `upgrade_at`), `versions.json` (`onecli_versions`),
+  `v2.db.schema_version`, the newest full backup in `data/backups/`
+  (`backup_at`, `backup_age_days`), and `logs/nanoclaw.error.log`
+  (`error_log_bytes`, `error_log_recent` error lines in the last 256 KB).
+  Per-agent `config_drift` compares `groups/<folder>/container.json`
+  (provider/model/effort/skills) with `container_configs`. New `hygiene` alerts:
+  `backup-stale` (> `NANOCLAW_BACKUP_STALE_DAYS`, default 7), `circuit-breaker`
+  (trip in the last 24 h), `version-drift`, `config-drift`; alerts are now
+  ordered pending → exposure → hygiene so the banner prioritises human action
+  over infrastructure. Operations → Overview gains a **Hygiene** card; a drifted
+  agent shows a **config drift** badge in the AgentSheet. See ADR 0046.
 - **Scheduling & delivery metrics (schema 1.6.0)** — per-day delivery summary
   (`delivered_today`, `failed_today`, `success_percent`, `avg_latency_ms`),
   turn latency (`turns_today`, `turn_p50_ms`, `turn_p95_ms` from

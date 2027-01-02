@@ -60,6 +60,10 @@ The HTTP surface is GET-only and the backup tools are host-side.
   the run and restarts the counter). Click a recurring message and choose
   **Add alias** to show every occurrence of that exact text as a short label in
   the stream; substituted messages offer **Edit / remove alias**.
+- **Hygiene** — last full backup age, circuit-breaker trips, error-log size and
+  recent error lines, upgrade/schema/onecli versions, and per-agent config drift
+  (`groups/<folder>/container.json` vs the DB). Operations → Overview shows a
+  **Hygiene** card; drifted agents get a badge in the sheet.
 - **Delivery & schedule today** — per-day outbound delivery counts and success
   rate, average delivery latency, turn latency p50/p95, queued scheduled wakes
   and recurring tasks (Operations → Overview), per-agent scheduled/next-wake/
@@ -130,7 +134,7 @@ Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.6.0"}
+# {"status":"ok","source":"mock","schema_version":"1.7.0"}
 ```
 
 The header should show a **Mock data** badge and the routing flow should
@@ -199,6 +203,7 @@ Host-specific values stay in the gitignored `.env` and are never committed.
 | `NANOCLAW_MOCK_PROFILE` | `default` | Mock content profile: `default` or `demo` |
 | `NANOCLAW_APP_NAME` | `Nanoclaw Dashboard Backend` | FastAPI/OpenAPI title (optional) |
 | `NANOCLAW_POLL_INTERVAL_MS` | `1000` | Source poll and snapshot cadence (200–10000 ms) |
+| `NANOCLAW_BACKUP_STALE_DAYS` | `7` | Alert when the newest full backup in `data/backups/` is older than this |
 | `NANOCLAW_MAX_CLIENTS` | `50` | Maximum concurrent WebSocket clients |
 | `NANOCLAW_EVENT_BUFFER_SIZE` | `100` | Activity frames buffered for reconnecting clients (0–500) |
 | `NANOCLAW_ALLOWED_ORIGINS` | empty | Comma-separated explicit browser origins; blank = same-host LAN origins only. Public demos must list their domain |
@@ -238,10 +243,10 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.6.0"}
+# {"status":"ok","source":"mock","schema_version":"1.7.0"}
 
 curl -s http://localhost:8000/api/state | head -c 200
-# {"schema_version":"1.6.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+# {"schema_version":"1.7.0","generated_at":"...","source":{"mode":"mock","ok":true,...
 
 curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
 ```
@@ -269,6 +274,9 @@ NANOCLAW_ROOT=/absolute/path/to/nanoclaw        # when running backend directly
 | `.../opencode-xdg/opencode/tool-output/*` | latest tool output excerpt per agent (AgentSheet) |
 | `groups/<folder>/memory/**` | agent memory file count + last-updated |
 | `package.json`, `/proc` | NanoClaw version, CPU, memory, disk, uptime |
+| `data/circuit-breaker.json`, `data/upgrade-state.json`, `versions.json`, `data/backups/`, `logs/nanoclaw.error.log` | instance hygiene: breaker trips, upgrade version, onecli versions, backup age, error-log size/recent errors |
+| `data/v2.db` `schema_version` | applied schema version |
+| `groups/<folder>/container.json` | on-disk agent config compared with the DB for drift |
 
 If the live source cannot be opened (missing database or required tables),
 `/health` reports `degraded`, the snapshot source is `unavailable`, and the UI

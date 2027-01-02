@@ -30,7 +30,7 @@ frontend (React 19 + Tailwind v4 + shadcn/ui)
 ```
 
 Both the live source (`NANOCLAW_ENABLED=true`) and the mock source produce the
-same schema (`schema_version` `1.6.0`). If the live source cannot be opened, the
+same schema (`schema_version` `1.7.0`). If the live source cannot be opened, the
 backend serves an explicit `unavailable` snapshot — **it never silently shows
 mock data on a live display**. Mock mode (`NANOCLAW_ENABLED=false`) intentionally
 renders synthetic data and labels the UI “Mock data”.
@@ -51,6 +51,7 @@ renders synthetic data and labels the UI “Mock data”.
 | `telemetry/mock.py` | Mock source: `default` and `demo` profiles including topology, usage, pending decisions, logs, sample messages |
 | `telemetry/nanoclaw/central.py` | Read-only `v2.db` reader with explicit schema probe (`SchemaError` on missing required tables/columns) |
 | `telemetry/nanoclaw/source.py` | Live source: session watchers, topology, alerts, live active-state derivation, snapshot assembly, REST data |
+| `telemetry/nanoclaw/hygiene.py` | Read-only hygiene files: `data/circuit-breaker.json`, `data/upgrade-state.json`, `versions.json`, newest `data/backups/nanoclaw-backup-*`, `logs/nanoclaw.error.log` (size + error lines in last 256 KB), `schema_version`, `groups/*/container.json` for drift |
 | `telemetry/nanoclaw/ssh_audit.py` | Read-only ssh-mcp `audit.log` reader: allow/deny counts for today + last command (credential patterns redacted, truncated) |
 | `telemetry/nanoclaw/opencode_status.py` | Live turn-state reader for OpenCode DBs: running tool/thinking/responding phases, tool start times and tool start/finish activity events |
 | `telemetry/nanoclaw/usage.py` | Incremental usage tracker: OpenCode `opencode.db` (rowid-incremental assistant turns with recorded cost) + Claude-style JSONL (backfill today from EOF backwards, tail appended bytes); dedupes assistant message ids |
@@ -68,6 +69,7 @@ renders synthetic data and labels the UI “Mock data”.
 - **Active/working state** combines signals: fresh session `.heartbeat` mtime (touched while a turn streams, ≤15 s), `processing_ack` claims (status `processing`, ≤120 s with freshness guard), live OpenCode turn parts (a `running` tool part, or an open assistant message → thinking/responding), and Claude `container_state` for the Claude provider. `state="running"` and `active=true` mean the agent is currently working; containers that are merely up are `idle`. Tool progress comes from opencode parts or `container_state`; OpenCode tool start/finish transitions also emit `tool` activity events. A `running` OpenCode tool part only counts when it belongs to the session's newest message: an interrupted/killed turn can leave an orphaned `running` part, and any newer message proves the agent moved past it. (A stale part in the newest message is still capped at 30 minutes.)
 - Stale-heartbeat alerts were removed: this nanoclaw runtime does not update `.heartbeat` continuously while idle, so alerts cover tool runs exceeding their declared timeout / 5 minutes instead.
 - Alerts: pending decisions (`kind: "pending"` — one summary alert counting approvals, questions and channel/sender requests), exposure (`kind: "exposure"` — open channel other than the local CLI, unknown senders active in the last 24 h), tool runs exceeding timeout or 5 minutes, context ≥85%, recent log errors, source degraded.
+- Hygiene: `HygieneReader` samples breaker/upgrade/versions/backup/error-log/schema (mtime-cached) and compares `groups/<folder>/container.json` (provider, model, effort, skills) with `container_configs` for `config_drift`. Alerts (`kind: "hygiene"`): `backup-stale` (> `NANOCLAW_BACKUP_STALE_DAYS`, default 7), `circuit-breaker` (trip within 24 h), `version-drift` (`upgrade-state.json` vs `package.json`), `config-drift`. Alerts are ordered pending → exposure → hygiene.
 - Scheduling/delivery: `SessionWatcher.metrics()` (cached until an inbound/outbound DB mtime changes) counts future `process_after` wakes, recurrence rows, retries (`tries > 0`), today's `delivered` rows (+ delivery latency vs `messages_out.timestamp`) and today's `processing_ack` turn latencies (p50/p95). Session `inbox/`/`outbox/` directories give per-message attachment counts.
 - Task state: `opencode_status.py` also reads the newest OpenCode `session.title` and the newest `text`/`compaction` parts of the current message (task title, ≤140-char excerpt, compacting flag); `source.py` counts `groups/<folder>/memory/**` files and serves the per-agent container log + latest `tool-output` excerpt on demand.
 - Capability surface: `container_configs.mcp_servers` contributes **server names only** (its env blocks hold literal credentials — never read them); `additional_mounts` contributes container paths only. `agents[].remote_*` summarises the ssh-mcp audit log, with obvious credential patterns redacted.

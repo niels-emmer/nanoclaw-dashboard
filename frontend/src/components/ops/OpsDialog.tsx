@@ -199,6 +199,50 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
         </CardContent>
       </Card>
 
+      <Card className="py-0">
+        <CardHeader className="px-4 pt-4">
+          <CardTitle className="text-sm">Hygiene</CardTitle>
+          <CardDescription>Backups, breaker, error log and version state</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-x-6 gap-y-2 px-4 pb-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <div className="text-muted-foreground text-xs">Last full backup</div>
+            <div className="font-medium tabular-nums">
+              {system.backup_age_days != null ? `${system.backup_age_days} days ago` : '—'}
+            </div>
+            <div className="text-muted-foreground text-xs">{system.backup_at ? formatTime(system.backup_at) : 'no backup found'}</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Circuit breaker</div>
+            <div className="font-medium tabular-nums">
+              {system.breaker_attempt != null ? `attempt ${system.breaker_attempt}` : 'never tripped'}
+            </div>
+            <div className="text-muted-foreground text-xs">
+              {system.circuit_breaker_at ? formatAgo(system.circuit_breaker_at, Date.now()) : 'no record'}
+            </div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Error log</div>
+            <div className="font-medium tabular-nums">
+              {system.error_log_bytes ? `${(system.error_log_bytes / (1024 * 1024)).toFixed(1)} MB` : '—'}
+            </div>
+            <div className="text-muted-foreground text-xs">{system.error_log_recent} error line{system.error_log_recent === 1 ? '' : 's'} in last 256 KB</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Version / schema</div>
+            <div className="font-medium tabular-nums">
+              v{instance.version ?? '—'} · schema {instance.schema_version ?? '—'}
+            </div>
+            <div className="text-muted-foreground text-xs">
+              {instance.upgrade_version ? `upgraded to ${instance.upgrade_version}` : 'no upgrade record'}
+              {instance.onecli_versions && Object.keys(instance.onecli_versions).length > 0
+                ? ` · onecli ${Object.values(instance.onecli_versions).join(' / ')}`
+                : ''}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-3 xl:grid-cols-2">
         <Card className="py-0">
           <CardHeader className="px-4 pt-4">

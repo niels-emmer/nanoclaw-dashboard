@@ -27,7 +27,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.6.0"
+    assert snap["schema_version"] == "1.7.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -114,6 +114,16 @@ def test_live_source_snapshot(tmp_path: Path):
     exposure_alerts = {a["id"] for a in snap["alerts"] if a["kind"] == "exposure"}
     assert "open-channel" in exposure_alerts
     assert "unregistered-senders" in exposure_alerts
+    assert agents["ag-main"]["config_drift"] is True
+    assert snap["instance"]["schema_version"] == 17
+    assert snap["instance"]["upgrade_version"] == "9.9.9"
+    assert snap["instance"]["onecli_versions"]["onecli-gateway"] == "1.45.0"
+    assert snap["system"]["backup_age_days"] >= 29
+    assert snap["system"]["error_log_bytes"] > 0
+    assert snap["system"]["error_log_recent"] == 1
+    assert snap["system"]["breaker_attempt"] == 2
+    hygiene_alert_ids = {a["id"] for a in snap["alerts"] if a["kind"] == "hygiene"}
+    assert {"backup-stale", "circuit-breaker", "config-drift"} <= hygiene_alert_ids
     assert agents["ag-main"]["task_title"] == "Fix the release workflow"
     assert agents["ag-main"]["task_excerpt"] == "Working on the release notes"
     assert agents["ag-main"]["compacting"] is False

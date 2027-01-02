@@ -11,17 +11,19 @@ from app.models import (
     DashboardSnapshot,
     DeliverySummary,
     ExposureSummary,
+    InstanceInfo,
     LogLine,
     PendingDecision,
     SCHEMA_VERSION,
     SourceStatus,
+    SystemHealth,
     TokenTotals,
     UnregisteredSender,
 )
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "1.6.0"
+    assert SCHEMA_VERSION == "1.7.0"
 
 
 def test_frontend_types_match_backend_schema():
@@ -41,6 +43,8 @@ def test_frontend_types_match_backend_schema():
         PendingDecision,
         ExposureSummary,
         DeliverySummary,
+        InstanceInfo,
+        SystemHealth,
         UnregisteredSender,
     ):
         for field_name in model.model_fields:
