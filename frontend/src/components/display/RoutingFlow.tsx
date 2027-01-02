@@ -4,7 +4,8 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Badge } from '@/components/ui/badge'
 import { useElementSize } from '@/hooks/useElementSize'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
-import { channelIcon } from '@/lib/channels'
+import { channelIcon, channelTone } from '@/lib/channels'
+import { agentInitials, agentTone } from '@/lib/agentColors'
 import { cn } from '@/lib/utils'
 import { computeFlowLayout, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
 import { formatDuration, formatPercent, formatShortModel } from '@/lib/format'
@@ -106,7 +107,9 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
           {isRecent && (
             <span aria-hidden className="border-info pointer-events-none absolute -inset-0.5 rounded-lg border-2 opacity-80 motion-safe:animate-pulse" />
           )}
-          <Icon className="text-muted-foreground size-4 shrink-0" />
+          <span className={cn('grid size-6 shrink-0 place-items-center rounded-md', channelTone(channel.id))}>
+            <Icon className="size-3.5" />
+          </span>
           <span className="truncate text-sm font-medium">{channel.label}</span>
           {channel.open && (
             <span
@@ -138,10 +141,11 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
         onClick={() => onAgentSelect(agent.id)}
         aria-label={`${agent.label}: ${isActive ? `working, ${workingLabel(agent)}` : agent.state}, context ${formatPercent(agent.context_percent)}`}
         className={cn(
-          'bg-card focus-visible:ring-ring absolute flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
-          agent.state === 'error' && 'border-destructive/60',
-          isActive && agent.state !== 'error' && 'border-success/50',
-          isSelected && 'ring-foreground/40 ring-2',
+          'bg-card focus-visible:ring-ring absolute flex flex-col justify-between rounded-lg border border-l-4 p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
+          agent.state === 'error' && 'border-destructive/60 border-l-destructive',
+          isActive && agent.state !== 'error' && 'border-success/50 border-l-success',
+          !isActive && agent.state !== 'error' && 'border-l-border',
+          isSelected && 'ring-brand ring-2',
         )}
         style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
       >
@@ -149,15 +153,30 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
           <span aria-hidden className="border-info pointer-events-none absolute -inset-0.5 rounded-lg border-2 opacity-80 motion-safe:animate-pulse" />
         )}
         <span className="flex items-center gap-1.5">
-          <span className="relative flex size-2 shrink-0">
+          <span className="relative flex shrink-0">
+            <span
+              className={cn(
+                'grid size-5 place-items-center rounded-md text-[10px] font-semibold',
+                agentTone(agent.id),
+              )}
+              aria-hidden
+            >
+              {agentInitials(agent.label)}
+            </span>
+            <span
+              className={cn(
+                'ring-card absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2',
+                stateDotClass(agent),
+              )}
+              aria-hidden
+            />
             {isActive && (
-              <span aria-hidden className="bg-success absolute inline-flex size-full rounded-full opacity-60 motion-safe:animate-ping" />
+              <span aria-hidden className="bg-success absolute -right-0.5 -bottom-0.5 size-2 rounded-full opacity-60 ring-2 ring-card motion-safe:animate-ping" />
             )}
-            <span className={cn('relative inline-flex size-2 rounded-full', stateDotClass(agent))} />
           </span>
           <span className="truncate text-sm font-semibold">{agent.label}</span>
           {agent.primary && (
-            <Badge variant="outline" className="ml-auto h-4 shrink-0 px-1 text-[10px]">
+            <Badge variant="outline" className="border-brand/40 text-brand ml-auto h-4 shrink-0 px-1 text-[10px]">
               primary
             </Badge>
           )}
@@ -177,7 +196,7 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
             {pct == null ? '—' : `${pct.toFixed(0)}%`}
           </span>
         </span>
-        <span className="bg-muted block h-1 w-full overflow-hidden rounded-full">
+        <span className="bg-muted block h-1.5 w-full overflow-hidden rounded-full">
           <span className={cn('block h-full rounded-full transition-all', barColor)} style={{ width: `${pct ?? 0}%` }} />
         </span>
       </button>
@@ -196,7 +215,7 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
         markerEnd={hot ? 'url(#flow-arrow-hot)' : 'url(#flow-arrow)'}
         strokeWidth={hot ? 2.1 : edge.dashed ? 1.7 : 1.25}
         strokeDasharray={edge.dashed && !hot ? '1 7' : undefined}
-        stroke={hot ? 'var(--info)' : 'var(--border)'}
+        stroke={hot ? 'var(--brand)' : 'var(--border)'}
         className={hot ? 'flow-edge-pulse' : undefined}
       />
     )
@@ -208,7 +227,10 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
     <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0">
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b px-4 py-3">
         <div className="min-w-0">
-          <CardTitle className="text-sm font-semibold">Routing</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <span className="bg-brand size-2 shrink-0 rounded-full" aria-hidden />
+            Routing
+          </CardTitle>
           <CardDescription className="truncate text-xs">
             Channels → agents → agent-to-agent links
           </CardDescription>
@@ -243,7 +265,7 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border)" />
                 </marker>
                 <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--info)" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--brand)" />
                 </marker>
               </defs>
               {layout.edges.map(renderEdge)}

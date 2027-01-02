@@ -1,5 +1,6 @@
 import { ShieldAlert, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import type { Alert } from '@/lib/types'
 
 interface Props {
@@ -29,11 +30,14 @@ export function AttentionBanner({ alerts, onOpen, onOpenPending, onOpenAgent, on
           : 'border-warning/40 bg-warning/10 flex shrink-0 items-center gap-3 rounded-lg border px-4 py-2'
       }
     >
-      {hasError ? (
-        <ShieldAlert className="text-destructive size-4 shrink-0" />
-      ) : (
-        <TriangleAlert className="text-warning size-4 shrink-0" />
-      )}
+      <span
+        className={cn(
+          'grid size-7 shrink-0 place-items-center rounded-md',
+          hasError ? 'bg-destructive/15 text-destructive' : 'bg-warning/20 text-warning',
+        )}
+      >
+        {hasError ? <ShieldAlert className="size-4" /> : <TriangleAlert className="size-4" />}
+      </span>
       <div role="alert" className="min-w-0 flex-1">
         <span className="text-sm font-medium">{primary.title}</span>
         {primary.detail ? <span className="text-muted-foreground ml-2 text-sm">— {primary.detail}</span> : null}

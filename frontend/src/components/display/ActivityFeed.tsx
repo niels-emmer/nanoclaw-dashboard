@@ -38,7 +38,10 @@ export function ActivityFeed({ activities, aliases, onSelect }: Props) {
     <Card className="flex min-h-0 max-lg:h-[70dvh] flex-col gap-0 overflow-hidden py-0">
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b px-4 py-3">
         <div className="min-w-0">
-          <CardTitle className="text-sm font-semibold">Live activity</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <span className="bg-info size-2 shrink-0 rounded-full" aria-hidden />
+            Live activity
+          </CardTitle>
           <CardDescription className="truncate text-xs">Questions, replies, tools and alerts</CardDescription>
         </div>
         <Tabs value={filter} onValueChange={(value) => setFilter(value as FeedFilter)}>
@@ -79,14 +82,7 @@ export function ActivityFeed({ activities, aliases, onSelect }: Props) {
                   )}
                 >
                   <span
-                    className={cn(
-                      'mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border',
-                      isError
-                        ? 'border-destructive/40 bg-destructive/10 text-destructive'
-                        : isApproval
-                          ? 'border-warning/40 bg-warning/10 text-warning'
-                          : 'bg-muted text-muted-foreground',
-                    )}
+                    className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-transparent', meta.tone)}
                     aria-hidden
                   >
                     <Icon className="size-3.5" />
@@ -99,7 +95,10 @@ export function ActivityFeed({ activities, aliases, onSelect }: Props) {
                         <span>{event.target}</span>
                       </span>
                       {event.kind === 'tool' && event.tool && (
-                        <Badge variant="outline" className="h-4 shrink-0 px-1 font-mono text-[10px]">
+                        <Badge
+                          variant="outline"
+                          className="h-4 shrink-0 border-violet-500/30 bg-violet-500/10 px-1 font-mono text-[10px] text-violet-600 dark:text-violet-400"
+                        >
                           {event.tool}
                         </Badge>
                       )}

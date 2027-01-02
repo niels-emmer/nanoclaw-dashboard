@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatClock, formatCost, formatPercent, formatTokens, formatUntil } from '@/lib/format'
 import type { ConnectionState } from '@/hooks/useDashboardStream'
+import { cn } from '@/lib/utils'
 import type { DashboardSnapshot } from '@/lib/types'
 
 interface Props {
@@ -17,11 +18,11 @@ interface Props {
   onOpenOps: () => void
 }
 
-function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Kpi({ label, value, hint, valueClass }: { label: string; value: string; hint?: string; valueClass?: string }) {
   return (
     <div className="flex flex-col leading-tight" title={hint}>
       <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">{label}</span>
-      <span className="text-lg font-semibold tabular-nums">{value}</span>
+      <span className={cn('text-lg font-semibold tabular-nums', valueClass)}>{value}</span>
     </div>
   )
 }
@@ -52,7 +53,7 @@ export function DisplayHeader({
   return (
     <header className="bg-card flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border px-4 py-2">
       <div className="flex min-w-0 items-center gap-3">
-        <div className="bg-primary text-primary-foreground grid size-9 shrink-0 place-items-center rounded-lg">
+        <div className="bg-brand text-brand-foreground grid size-9 shrink-0 place-items-center rounded-lg">
           <Activity className="size-5" />
         </div>
         <div className="min-w-0">
@@ -86,9 +87,21 @@ export function DisplayHeader({
         <Kpi
           label="Agents working"
           value={`${running}/${agents.length}`}
+          valueClass={errors > 0 ? 'text-destructive' : running > 0 ? 'text-success' : undefined}
           hint={errors > 0 ? `${errors} agent(s) in error state` : 'Currently processing a turn'}
         />
-        <Kpi label="Context peak" value={formatPercent(usage.peak_context_percent)} hint="Highest agent context-window usage today" />
+        <Kpi
+          label="Context peak"
+          value={formatPercent(usage.peak_context_percent)}
+          valueClass={
+            usage.peak_context_percent != null && usage.peak_context_percent >= 95
+              ? 'text-destructive'
+              : usage.peak_context_percent != null && usage.peak_context_percent >= 85
+                ? 'text-warning'
+                : undefined
+          }
+          hint="Highest agent context-window usage today"
+        />
         <Kpi
           label="Tokens today"
           value={formatTokens(usage.tokens_today.total)}
