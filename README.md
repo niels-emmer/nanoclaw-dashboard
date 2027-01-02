@@ -46,7 +46,9 @@ The HTTP surface is GET-only and the backup tools are host-side.
   agent alerts open the agent sheet, log alerts open Operations → Logs, and
   Details opens the Operations overview.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
-  filterable by All / Messages / Tools / Alerts.
+  filterable by All / Messages / Tools / Alerts. Click a recurring message and
+  choose **Add alias** to show every occurrence of that exact text as a short
+  label in the stream; substituted messages offer **Edit / remove alias**.
 - **Agent drill-down** — click any agent for state, session, model, skills,
   token/context usage and recent messages.
 - **Operations view** — read-only tabs for Overview (host, sessions, channels,
@@ -190,7 +192,11 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 ## Usage
 
 - **Display mode** (default): 1080p wallboard with the routing flow and live
-  activity feed. Click an agent or feed item to inspect it.
+  activity feed. Click an agent or feed item to inspect it. In a feed item's
+  dialog, **Add alias** replaces every message with that exact text in the live
+  stream; expand a substituted message for **Edit / remove alias**. Aliases are
+  stored in this browser (`localStorage` key `nanoclaw-aliases`) — no server
+  write path or telemetry change.
 - **Operations**: use the **Operations** button in the header for read-only
   Overview, Usage, Configuration, Logs and Backup tabs.
 - **Query the API**:
@@ -328,7 +334,8 @@ bash scripts/check-readme.sh
   fixture-backed live sources, schema guard, usage readers, log tailer, pricing
   and the backup library/CLI.
 - **Frontend** covers the flow layout/routing geometry, active-edge
-  highlighting, activity filters, header, attention banner and theme hook.
+  highlighting, activity filters and aliases (hook, substitution, dialog
+  editor), header, attention banner and theme hook.
 - **CI** (`.github/workflows/ci.yml`) runs backend tests, frontend lint/build/
   tests and the README check on every push and PR; the Security workflow runs
   `pip-audit`, `npm audit --audit-level=high` and TruffleHog secret scanning.

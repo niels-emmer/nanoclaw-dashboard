@@ -12,7 +12,7 @@ describe('ActivityFeed', () => {
 
   it('filters by kind and selects events', () => {
     const onSelect = vi.fn()
-    render(<ActivityFeed activities={activities} onSelect={onSelect} />)
+    render(<ActivityFeed activities={activities} aliases={{}} onSelect={onSelect} />)
     expect(screen.getByText('Hello there')).toBeInTheDocument()
     expect(screen.getByText('Running Bash')).toBeInTheDocument()
 
@@ -25,13 +25,29 @@ describe('ActivityFeed', () => {
   })
 
   it('shows alerts filter and empty state', () => {
-    render(<ActivityFeed activities={[makeActivity({ kind: 'message' })]} onSelect={vi.fn()} />)
+    render(<ActivityFeed activities={[makeActivity({ kind: 'message' })]} aliases={{}} onSelect={vi.fn()} />)
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Alerts' }))
     expect(screen.getByText('Nothing matches this filter.')).toBeInTheDocument()
   })
 
   it('shows the initial empty state', () => {
-    render(<ActivityFeed activities={[]} onSelect={vi.fn()} />)
+    render(<ActivityFeed activities={[]} aliases={{}} onSelect={vi.fn()} />)
     expect(screen.getByText('Listening for activity…')).toBeInTheDocument()
+  })
+
+  it('substitutes aliases for exact summary matches only', () => {
+    const repeated = [
+      makeActivity({ id: 'a1', kind: 'message', summary: 'Check email' }),
+      makeActivity({ id: 'a2', kind: 'message', summary: 'Check email' }),
+      makeActivity({ id: 'a3', kind: 'message', summary: 'Check email (urgent)' }),
+      makeActivity({ id: 'a4', kind: 'message', summary: 'constructor' }),
+    ]
+    render(
+      <ActivityFeed activities={repeated} aliases={{ 'Check email': 'Email check' }} onSelect={vi.fn()} />,
+    )
+    expect(screen.getAllByText('Email check')).toHaveLength(2)
+    expect(screen.queryByText('Check email')).not.toBeInTheDocument()
+    expect(screen.getByText('Check email (urgent)')).toBeInTheDocument()
+    expect(screen.getByText('constructor')).toBeInTheDocument()
   })
 })
