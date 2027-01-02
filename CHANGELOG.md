@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Exposure & access signals (schema 1.4.0)** — reads what is outside the wiring:
+  `unregistered_senders` (count, recent-24h, message totals, per-sender rows),
+  `messaging_groups.unknown_sender_policy` / `is_group` / `instance` (per-channel
+  policy + `open` flag; `open` non-CLI channels raise an `exposure` alert and get a
+  warning dot on the flow), `user_roles` / `users` / `user_dms` /
+  `agent_group_members` (owners, admins, users, memberships), and per-agent
+  capability surface: `effort`, **MCP server names only** (never the env blocks),
+  container-side mount paths, and ssh-mcp audit counts (`remote_commands_today`,
+  `remote_denied_today`, redacted last command) from
+  `opencode-xdg/ssh-mcp/audit.log`. Operations gains an **Access** tab (sender
+  policies per channel, unknown-sender table) and an Overview **Exposure** card;
+  AgentSheet shows effort, tools, mounts and remote commands. See ADR 0043.
 - **Pending decisions / "Needs you" (schema 1.3.0)** — the dashboard now reads
   every queue that waits on a human, not just `pending_approvals`:
   `pending_questions` (multiple-choice agent questions), `pending_channel_approvals`

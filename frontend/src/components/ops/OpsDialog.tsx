@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useFetchJson } from '@/hooks/useFetchJson'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
-import { formatCost, formatDuration, formatPercent, formatTokens } from '@/lib/format'
+import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ConfigFileContent, ConfigGroup, DashboardSnapshot, LogLine } from '@/lib/types'
 
@@ -36,7 +36,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: s
 }
 
 function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
-  const { instance, system, alerts, agents, topology } = snapshot
+  const { instance, system, alerts, agents, topology, exposure } = snapshot
   const memPct =
     system.memory_used_mb != null && system.memory_total_mb
       ? Math.round((system.memory_used_mb / system.memory_total_mb) * 100)
@@ -109,6 +109,53 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
           </CardContent>
         </Card>
       )}
+
+      <Card className="py-0">
+        <CardHeader className="px-4 pt-4">
+          <CardTitle className="text-sm">Exposure</CardTitle>
+          <CardDescription>Who can reach the instance from outside the wiring</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-x-6 gap-y-2 px-4 pb-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <div className="text-muted-foreground text-xs">Unknown senders</div>
+            <div className="font-medium tabular-nums">
+              {exposure.unregistered_total}
+              {exposure.unregistered_recent_24h > 0 ? (
+                <span className="text-warning ml-2 text-xs font-normal">{exposure.unregistered_recent_24h} in last 24h</span>
+              ) : null}
+            </div>
+            <div className="text-muted-foreground text-xs">{exposure.unregistered_messages.toLocaleString()} messages</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Open channels</div>
+            <div className="flex flex-wrap items-center gap-1.5 font-medium">
+              {exposure.open_channels.length === 0 ? (
+                '—'
+              ) : (
+                exposure.open_channels.map((channel) => (
+                  <Badge key={channel} variant="warning">
+                    {channel}
+                  </Badge>
+                ))
+              )}
+            </div>
+            <div className="text-muted-foreground text-xs">unknown sender policy = public</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Roles</div>
+            <div className="font-medium tabular-nums">
+              {exposure.owners} owner{exposure.owners === 1 ? '' : 's'} · {exposure.admins} admin{exposure.admins === 1 ? '' : 's'}
+            </div>
+            <div className="text-muted-foreground text-xs">{exposure.users} users</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Mappings</div>
+            <div className="font-medium tabular-nums">
+              {exposure.memberships} membership{exposure.memberships === 1 ? '' : 's'} · {exposure.dm_mappings} DM mapping{exposure.dm_mappings === 1 ? '' : 's'}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-3 xl:grid-cols-2">
         <Card className="py-0">
@@ -308,6 +355,110 @@ function UsagePanel({ snapshot }: { snapshot: DashboardSnapshot }) {
   )
 }
 
+const POLICY_LABELS: Record<string, string> = {
+  public: 'Public — unknown senders allowed',
+  request_approval: 'Request approval',
+  strict: 'Strict — known senders only',
+}
+
+function AccessPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
+  const { exposure, topology } = snapshot
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric
+          label="Unknown senders"
+          value={String(exposure.unregistered_total)}
+          hint={`${exposure.unregistered_recent_24h} in last 24h · ${exposure.unregistered_messages.toLocaleString()} messages`}
+        />
+        <Metric label="Open channels" value={String(exposure.open_channels.length)} hint="unknown sender policy = public" />
+        <Metric label="Roles" value={`${exposure.owners} / ${exposure.admins}`} hint="owners / admins" />
+        <Metric label="Users & mappings" value={`${exposure.users} · ${exposure.dm_mappings}`} hint={`${exposure.memberships} group memberships`} />
+      </div>
+
+      <Card className="py-0">
+        <CardHeader className="px-4 pt-4">
+          <CardTitle className="text-sm">Sender policies by channel</CardTitle>
+          <CardDescription>What NanoClaw does with people who are not registered</CardDescription>
+        </CardHeader>
+        <CardContent className="px-0 pb-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Channel</TableHead>
+                <TableHead>Policy</TableHead>
+                <TableHead>Chats</TableHead>
+                <TableHead className="pr-4">Instance</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {topology.channels.map((channel) => (
+                <TableRow key={channel.id}>
+                  <TableCell className="pl-4 font-medium">
+                    {channel.label}
+                    {channel.is_group ? <span className="text-muted-foreground ml-2 text-xs">groups</span> : null}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={channel.open ? 'warning' : 'muted'}>
+                      {POLICY_LABELS[channel.policy ?? ''] ?? channel.policy ?? 'unknown'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="tabular-nums">{channel.count}</TableCell>
+                  <TableCell className="pr-4 text-xs">{channel.instance ?? '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Card className="py-0">
+        <CardHeader className="px-4 pt-4">
+          <CardTitle className="text-sm">Unknown senders ({exposure.unregistered_total})</CardTitle>
+          <CardDescription>People who messaged a channel but are not registered with an agent</CardDescription>
+        </CardHeader>
+        <CardContent className="px-0 pb-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Sender</TableHead>
+                <TableHead>Channel</TableHead>
+                <TableHead>Reason</TableHead>
+                <TableHead>Messages</TableHead>
+                <TableHead>First seen</TableHead>
+                <TableHead className="pr-4">Last seen</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {exposure.unregistered.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-muted-foreground pl-4">
+                    No unknown senders.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                exposure.unregistered.map((sender) => (
+                  <TableRow key={`${sender.channel}-${sender.subject}`}>
+                    <TableCell className="pl-4 font-mono text-xs">{sender.subject ?? '—'}</TableCell>
+                    <TableCell>{sender.channel}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs">{sender.reason}</TableCell>
+                    <TableCell className="tabular-nums">{sender.messages}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs">{sender.first_seen ? formatTime(sender.first_seen) : '—'}</TableCell>
+                    <TableCell className="pr-4 text-xs">
+                      {sender.last_seen ? formatTime(sender.last_seen) : '—'}
+                      {sender.last_seen ? <span className="text-muted-foreground ml-1">({formatAgo(sender.last_seen, Date.now())})</span> : null}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
 function ConfigPanel() {
   const tree = useFetchJson<{ groups: ConfigGroup[] }>('/api/config/tree')
   const [selected, setSelected] = useState<string | null>(null)
@@ -501,6 +652,7 @@ export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Pr
         >
           <TabsList className="w-fit shrink-0">
             <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="access">Access</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
             <TabsTrigger value="config">Configuration</TabsTrigger>
             <TabsTrigger value="logs">Logs</TabsTrigger>
@@ -509,6 +661,9 @@ export function OpsDialog({ open, onOpenChange, snapshot, tab, onTabChange }: Pr
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <TabsContent value="overview" className="mt-1">
               <OverviewPanel snapshot={snapshot} />
+            </TabsContent>
+            <TabsContent value="access" className="mt-1">
+              <AccessPanel snapshot={snapshot} />
             </TabsContent>
             <TabsContent value="usage" className="mt-1">
               <UsagePanel snapshot={snapshot} />

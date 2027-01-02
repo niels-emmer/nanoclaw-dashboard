@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = '1.3.0'
+export const SCHEMA_VERSION = '1.4.0'
 
 export type AgentState = 'running' | 'idle' | 'error' | 'spinning_up' | 'unknown'
 export type Liveness = 'alive' | 'stale' | 'unknown'
@@ -38,6 +38,13 @@ export interface AgentSnapshot {
   session_id?: string | null
   skills: string[]
   primary: boolean
+  effort?: string | null
+  mcp_servers: string[]
+  mounts: string[]
+  remote_commands_today: number
+  remote_denied_today: number
+  last_remote_command?: string | null
+  last_remote_command_at?: string | null
 }
 
 export interface ChannelBucket {
@@ -46,6 +53,10 @@ export interface ChannelBucket {
   count: number
   agent_ids: string[]
   active_agents: number
+  policy?: string | null
+  open?: boolean
+  is_group?: boolean
+  instance?: string | null
 }
 
 export interface TopologyEdge {
@@ -65,6 +76,28 @@ export interface Alert {
   title: string
   detail: string
   agent_id?: string | null
+}
+
+export interface UnregisteredSender {
+  channel: string
+  subject?: string | null
+  reason: string
+  messages: number
+  first_seen?: string | null
+  last_seen?: string | null
+}
+
+export interface ExposureSummary {
+  unregistered_total: number
+  unregistered_recent_24h: number
+  unregistered_messages: number
+  unregistered: UnregisteredSender[]
+  open_channels: string[]
+  owners: number
+  admins: number
+  users: number
+  dm_mappings: number
+  memberships: number
 }
 
 export interface PendingDecision {
@@ -133,6 +166,7 @@ export interface DashboardSnapshot {
   system: SystemHealth
   alerts: Alert[]
   pending: PendingDecision[]
+  exposure: ExposureSummary
 }
 
 export interface ActivityEvent {

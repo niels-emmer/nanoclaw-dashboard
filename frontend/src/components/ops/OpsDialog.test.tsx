@@ -79,3 +79,38 @@ describe('OpsDialog', () => {
     expect(onTabChange).toHaveBeenCalledWith('usage')
   })
 })
+
+describe('OpsDialog access tab', () => {
+  it('renders exposure policies and unknown senders', () => {
+    const snapshot = makeSnapshot({
+      exposure: {
+        unregistered_total: 1,
+        unregistered_recent_24h: 1,
+        unregistered_messages: 9,
+        unregistered: [
+          {
+            channel: 'WhatsApp',
+            subject: '+31 6 12345678',
+            reason: 'no_agent_wired',
+            messages: 9,
+            first_seen: '2026-12-30T10:00:00Z',
+            last_seen: '2026-12-31T10:00:00Z',
+          },
+        ],
+        open_channels: ['telegram'],
+        owners: 1,
+        admins: 1,
+        users: 3,
+        dm_mappings: 1,
+        memberships: 2,
+      },
+    })
+    render(
+      <OpsDialog open onOpenChange={vi.fn()} snapshot={snapshot} tab="access" onTabChange={vi.fn()} />,
+    )
+    expect(screen.getByRole('tab', { name: 'Access' })).toHaveAttribute('data-state', 'active')
+    expect(screen.getByText('Unknown senders (1)')).toBeInTheDocument()
+    expect(screen.getByText('+31 6 12345678')).toBeInTheDocument()
+    expect(screen.getByText('Public — unknown senders allowed')).toBeInTheDocument()
+  })
+})

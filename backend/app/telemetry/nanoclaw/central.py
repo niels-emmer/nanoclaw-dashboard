@@ -20,6 +20,11 @@ OPTIONAL_TABLES = (
     "pending_questions",
     "pending_channel_approvals",
     "pending_sender_approvals",
+    "unregistered_senders",
+    "user_roles",
+    "user_dms",
+    "agent_group_members",
+    "users",
 )
 
 
@@ -79,14 +84,24 @@ class CentralReader:
             ]
             configs: Dict[str, Dict[str, Any]] = {}
             if self._has("container_configs", "agent_group_id", "provider", "model", "skills"):
-                for row in conn.execute(
-                    "SELECT agent_group_id, provider, model, skills, assistant_name FROM container_configs"
-                ):
+                cc_cols = self.columns.get("container_configs", set())
+                cc_select = "agent_group_id, provider, model, skills, assistant_name"
+                for optional in ("effort", "mcp_servers", "additional_mounts", "image_tag"):
+                    if optional in cc_cols:
+                        cc_select += f", {optional}"
+                for row in conn.execute(f"SELECT {cc_select} FROM container_configs"):
+                    keys = set(row.keys())
                     configs[row["agent_group_id"]] = {
                         "provider": row["provider"],
                         "model": row["model"],
                         "assistant_name": row["assistant_name"],
                         "skills": _parse_skills(row["skills"]),
+                        "effort": row["effort"] if "effort" in keys else None,
+                        "mcp_servers": _json_object_keys(row["mcp_servers"]) if "mcp_servers" in keys else [],
+                        "mounts": _json_mount_paths(row["additional_mounts"])
+                        if "additional_mounts" in keys
+                        else [],
+                        "image_tag": row["image_tag"] if "image_tag" in keys else None,
                     }
             sessions = []
             session_cols = self.columns.get("sessions", set())
@@ -99,9 +114,12 @@ class CentralReader:
                 sessions.append(dict(row))
 
             messaging_groups: Dict[str, Dict[str, Any]] = {}
-            for row in conn.execute(
-                "SELECT id, channel_type, name, platform_id FROM messaging_groups"
-            ):
+            mg_cols = self.columns.get("messaging_groups", set())
+            mg_select = "id, channel_type, name, platform_id"
+            for optional in ("instance", "is_group", "unknown_sender_policy", "denied_at"):
+                if optional in mg_cols:
+                    mg_select += f", {optional}"
+            for row in conn.execute(f"SELECT {mg_select} FROM messaging_groups"):
                 messaging_groups[row["id"]] = dict(row)
 
             wirings = [
@@ -169,6 +187,43 @@ class CentralReader:
                         f"SELECT {select} FROM pending_sender_approvals ORDER BY created_at DESC LIMIT 50"
                     )
                 ]
+            unregistered: List[Dict[str, Any]] = []
+            if self._has("unregistered_senders", "channel_type", "platform_id", "last_seen"):
+                select = "channel_type, platform_id, sender_name, reason, message_count, first_seen, last_seen"
+                for optional in ("messaging_group_id", "agent_group_id"):
+                    if optional in self.columns.get("unregistered_senders", set()):
+                        select += f", {optional}"
+                unregistered = [
+                    dict(row)
+                    for row in conn.execute(
+                        f"SELECT {select} FROM unregistered_senders ORDER BY last_seen DESC LIMIT 100"
+                    )
+                ]
+
+            roles: List[Dict[str, Any]] = []
+            if self._has("user_roles", "role"):
+                ur_cols = self.columns.get("user_roles", set())
+                select = "role"
+                for optional in ("user_id", "agent_group_id", "granted_at"):
+                    if optional in ur_cols:
+                        select += f", {optional}"
+                roles = [dict(row) for row in conn.execute(f"SELECT {select} FROM user_roles")]
+
+            users_total = 0
+            if self._has("users", "id"):
+                row = conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()
+                users_total = int(row["n"] or 0) if row else 0
+
+            dm_count = 0
+            if self._has("user_dms", "user_id"):
+                row = conn.execute("SELECT COUNT(*) AS n FROM user_dms").fetchone()
+                dm_count = int(row["n"] or 0) if row else 0
+
+            memberships = 0
+            if self._has("agent_group_members", "agent_group_id"):
+                row = conn.execute("SELECT COUNT(*) AS n FROM agent_group_members").fetchone()
+                memberships = int(row["n"] or 0) if row else 0
+
             return {
                 "groups": groups,
                 "configs": configs,
@@ -180,12 +235,51 @@ class CentralReader:
                 "questions": questions,
                 "channel_approvals": channel_approvals,
                 "sender_approvals": sender_approvals,
+                "unregistered": unregistered,
+                "roles": roles,
+                "users_total": users_total,
+                "dm_count": dm_count,
+                "memberships": memberships,
             }
         finally:
             conn.close()
 
     def session_db_path(self, sessions_root: Path, agent_group_id: str, session_id: str) -> Path:
         return sessions_root / agent_group_id / session_id
+
+
+def _json_object_keys(raw: Any) -> List[str]:
+    """Top-level names only (MCP server names); values can carry inline credentials."""
+    if raw is None:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if isinstance(parsed, dict):
+        return sorted(str(key) for key in parsed.keys())
+    return []
+
+
+def _json_mount_paths(raw: Any) -> List[str]:
+    """Container-side mount paths only — host paths are private to the host."""
+    if raw is None:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    out: List[str] = []
+    for entry in parsed:
+        if isinstance(entry, dict):
+            path = entry.get("containerPath") or entry.get("container_path")
+            if path:
+                out.append(str(path))
+        elif isinstance(entry, str) and entry:
+            out.append(entry)
+    return out
 
 
 def _parse_skills(raw: Any) -> List[str]:

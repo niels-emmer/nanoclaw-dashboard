@@ -27,7 +27,7 @@ def test_mock_source_snapshot_and_stream():
     source = MockSource(Settings(mock_profile="demo", poll_interval_ms=200))
     snap = source.snapshot()
     assert snap["source"]["mode"] == "mock"
-    assert snap["schema_version"] == "1.3.0"
+    assert snap["schema_version"] == "1.4.0"
     assert any(a["primary"] for a in snap["agents"])
     assert snap["topology"]["channels"]
     assert snap["usage"]["tokens_today"]["total"] > 0
@@ -89,6 +89,28 @@ def test_live_source_snapshot(tmp_path: Path):
     assert pending["approval"]["expires_at"] == "2027-01-01T09:00:00Z"
     alert = next(a for a in snap["alerts"] if a["kind"] == "pending")
     assert alert["title"].startswith("4 decisions waiting")
+    exposure = snap["exposure"]
+    assert exposure["unregistered_total"] == 2
+    assert exposure["unregistered_recent_24h"] == 1
+    assert exposure["unregistered_messages"] == 537
+    assert exposure["open_channels"] == ["telegram"]
+    assert exposure["owners"] == 1 and exposure["admins"] == 1 and exposure["users"] == 2
+    assert exposure["dm_mappings"] == 1 and exposure["memberships"] == 1
+    assert exposure["unregistered"][0]["channel"] == "WhatsApp"
+    assert agents["ag-main"]["mcp_servers"] == ["calendar", "weather"]
+    assert agents["ag-main"]["mounts"] == [".calendar-mcp"]
+    assert agents["ag-main"]["effort"] == "high"
+    assert agents["ag-main"]["remote_commands_today"] == 2
+    assert agents["ag-main"]["remote_denied_today"] == 1
+    assert "Bearer" not in (agents["ag-main"]["last_remote_command"] or "")
+    assert "***" in agents["ag-main"]["last_remote_command"]
+    channel_by_id = {c["id"]: c for c in snap["topology"]["channels"]}
+    assert channel_by_id["telegram"]["open"] is True
+    assert channel_by_id["whatsapp"]["open"] is False
+    assert channel_by_id["matrix"]["is_group"] is True
+    exposure_alerts = {a["id"] for a in snap["alerts"] if a["kind"] == "exposure"}
+    assert "open-channel" in exposure_alerts
+    assert "unregistered-senders" in exposure_alerts
     assert source.logs(limit=10)
     assert source.config_file("groups/main/instructions.prepend.md")["name"] == "instructions.prepend.md"
     assert source.config_file("../secret.md") is None

@@ -81,6 +81,18 @@ class UnavailableSource(TelemetrySource):
                 }
             ],
             "pending": [],
+            "exposure": {
+                "unregistered_total": 0,
+                "unregistered_recent_24h": 0,
+                "unregistered_messages": 0,
+                "unregistered": [],
+                "open_channels": [],
+                "owners": 0,
+                "admins": 0,
+                "users": 0,
+                "dm_mappings": 0,
+                "memberships": 0,
+            },
         }
 
     def snapshot(self) -> dict:

@@ -49,6 +49,11 @@ The HTTP surface is GET-only and the backup tools are host-side.
   (title, choices, age, expiry, source, agent), agent alerts open the agent
   sheet, log alerts open Operations → Logs, and Details opens the Operations
   overview.
+- **Exposure & access view** — unknown senders (`unregistered_senders`), open
+  channels (`unknown_sender_policy = public`, marked with a warning dot on the
+  flow and a banner alert when it is not the local CLI), roles/users and
+  memberships. Operations → **Access** lists sender policies per channel and
+  every unknown sender; the Overview shows an Exposure card.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
   filterable by All / Messages / Tools / Alerts. Consecutive identical messages
   collapse into one row with a `(nn)` repeat counter (a different message breaks
@@ -118,7 +123,7 @@ Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.3.0"}
+# {"status":"ok","source":"mock","schema_version":"1.4.0"}
 ```
 
 The header should show a **Mock data** badge and the routing flow should
@@ -226,10 +231,10 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.3.0"}
+# {"status":"ok","source":"mock","schema_version":"1.4.0"}
 
 curl -s http://localhost:8000/api/state | head -c 200
-# {"schema_version":"1.3.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+# {"schema_version":"1.4.0","generated_at":"...","source":{"mode":"mock","ok":true,...
 
 curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
 ```
@@ -248,7 +253,8 @@ NANOCLAW_ROOT=/absolute/path/to/nanoclaw        # when running backend directly
 
 | Source | What it reads |
 |---|---|
-| `data/v2.db` | agent groups, container configs, sessions, messaging groups/wirings, agent destinations, and every human-blocking queue: pending approvals, questions, channel approvals, sender approvals |
+| `data/v2.db` | agent groups, container configs (incl. effort, MCP server **names**, mount paths), sessions, messaging groups/wirings (incl. `unknown_sender_policy`), agent destinations, every human-blocking queue (pending approvals, questions, channel/sender approvals), unknown senders, roles/users/memberships |
+| `data/v2-sessions/*/*/opencode-xdg/ssh-mcp/audit.log` | ssh-mcp command audit: allow/deny counts today plus the last command (credential patterns redacted) |
 | `data/v2-sessions/*/*/{inbound,outbound}.db` | messages, processing claims, tool state, delivery failures, heartbeats |
 | `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's tokens/cost/context window and live turn state (running tool, thinking/responding) |
 | `logs/nanoclaw.log` | log tail and recent error alerts |

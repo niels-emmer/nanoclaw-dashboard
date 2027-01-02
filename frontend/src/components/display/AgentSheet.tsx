@@ -95,6 +95,20 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
               <Detail label="Tokens today">{formatTokens(agent.tokens_today.total)}</Detail>
               <Detail label="Est. cost today">{formatCost(agent.cost_today_usd)}</Detail>
               <Detail label="Activity count">{agent.activity_count}</Detail>
+              <Detail label="Effort">{agent.effort ?? '—'}</Detail>
+              <Detail label="Remote commands today">
+                {agent.remote_commands_today}
+                {agent.remote_denied_today > 0 ? (
+                  <span className="text-warning"> · {agent.remote_denied_today} denied</span>
+                ) : null}
+              </Detail>
+              <Detail label="Last remote command">
+                {agent.last_remote_command ? (
+                  <span className="font-mono text-xs">{agent.last_remote_command}</span>
+                ) : (
+                  '—'
+                )}
+              </Detail>
             </dl>
 
             <div>
@@ -111,6 +125,39 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
                 {formatTokens(agent.tokens_today.cache_read)}
               </div>
             </div>
+
+            {(agent.mcp_servers.length > 0 || agent.mounts.length > 0) && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <h3 className="mb-1.5 text-sm font-medium">Tools (MCP servers)</h3>
+                  {agent.mcp_servers.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">No MCP servers configured.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {agent.mcp_servers.map((name) => (
+                        <Badge key={name} variant="outline">
+                          {name}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <h3 className="mb-1.5 text-sm font-medium">Mounts</h3>
+                  {agent.mounts.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">No extra mounts.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {agent.mounts.map((mount) => (
+                        <Badge key={mount} variant="secondary" className="font-mono">
+                          {mount}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {agent.skills.length > 0 && (
               <div>

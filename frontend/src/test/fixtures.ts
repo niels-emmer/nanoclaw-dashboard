@@ -41,6 +41,13 @@ export function makeAgent(overrides: Partial<AgentSnapshot> = {}): AgentSnapshot
     session_id: 'sess-1',
     skills: ['all'],
     primary: true,
+    effort: 'high',
+    mcp_servers: ['atlas', 'claimd'],
+    mounts: ['projects'],
+    remote_commands_today: 2,
+    remote_denied_today: 0,
+    last_remote_command: 'docker logs --tail 60 mcp-todolist',
+    last_remote_command_at: '2026-12-31T09:55:00Z',
     ...overrides,
   }
 }
@@ -63,13 +70,26 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.3.0',
+    schema_version: '1.4.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
     instance: overrides.instance ?? { name: 'NanoClaw', version: '2.1.25', hostname: 'office-pc', platform: 'linux' },
     agents,
     topology: overrides.topology ?? {
-      channels: [{ id: 'whatsapp', label: 'WhatsApp', count: 31, agent_ids: ['ag-marvin'], active_agents: 1 }],
+      channels: [
+        {
+          id: 'whatsapp',
+          label: 'WhatsApp',
+          count: 31,
+          agent_ids: ['ag-marvin'],
+          active_agents: 1,
+          policy: 'request_approval',
+          open: false,
+          is_group: true,
+          instance: 'whatsapp',
+        },
+        { id: 'telegram', label: 'Telegram', count: 1, agent_ids: [], active_agents: 0, policy: 'public', open: true, is_group: false, instance: 'telegram' },
+      ],
       edges: [{ source: 'ag-marvin', target: 'ag-researcher' }],
     },
     usage: overrides.usage ?? {
@@ -95,6 +115,18 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     },
     alerts: overrides.alerts ?? [],
     pending: overrides.pending ?? [],
+    exposure: overrides.exposure ?? {
+      unregistered_total: 0,
+      unregistered_recent_24h: 0,
+      unregistered_messages: 0,
+      unregistered: [],
+      open_channels: [],
+      owners: 0,
+      admins: 0,
+      users: 0,
+      dm_mappings: 0,
+      memberships: 0,
+    },
   }
 }
 
