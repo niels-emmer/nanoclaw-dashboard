@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Repeat counter for consecutive identical activity messages** — in the live
+  activity feed, consecutive identical events collapse into a single row
+  suffixed with `(nn)` (e.g. `ProtonMail MCP new-mail check (4)`) instead of
+  repeating the same row; a different event between them starts a new row and
+  restarts the counter. Works with aliases (`[alias] (nn)`). Display-only: no
+  schema or backend change. See ADR 0039.
 - **Host-level dashboard UI state (aliases + theme)** — aliases and the selected
   theme are now stored in a dashboard-owned JSON file (`NANOCLAW_STATE_FILE`,
   Compose mounts `${NANOCLAW_HOST_STATE:-./state}` at `/data`) via

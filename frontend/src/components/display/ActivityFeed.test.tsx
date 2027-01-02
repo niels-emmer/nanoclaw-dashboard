@@ -45,9 +45,55 @@ describe('ActivityFeed', () => {
     render(
       <ActivityFeed activities={repeated} aliases={{ 'Check email': 'Email check' }} onSelect={vi.fn()} />,
     )
-    expect(screen.getAllByText('Email check')).toHaveLength(2)
+    expect(screen.getAllByText('Email check (2)')).toHaveLength(1)
     expect(screen.queryByText('Check email')).not.toBeInTheDocument()
     expect(screen.getByText('Check email (urgent)')).toBeInTheDocument()
     expect(screen.getByText('constructor')).toBeInTheDocument()
+  })
+
+  it('collapses consecutive identical messages into a counter and resets after a different one', () => {
+    const repeated = [
+      makeActivity({ id: 'r5', kind: 'message', summary: 'ProtonMail MCP new-mail check' }),
+      makeActivity({ id: 'r4', kind: 'message', summary: 'ProtonMail MCP new-mail check' }),
+      makeActivity({ id: 'r3', kind: 'message', summary: 'Reply sent' }),
+      makeActivity({ id: 'r2', kind: 'message', summary: 'ProtonMail MCP new-mail check' }),
+      makeActivity({ id: 'r1', kind: 'message', summary: 'ProtonMail MCP new-mail check' }),
+      makeActivity({ id: 'r0', kind: 'message', summary: 'ProtonMail MCP new-mail check' }),
+    ]
+    render(<ActivityFeed activities={repeated} aliases={{}} onSelect={vi.fn()} />)
+    expect(screen.getAllByText('ProtonMail MCP new-mail check (2)')).toHaveLength(1)
+    expect(screen.getAllByText('ProtonMail MCP new-mail check (3)')).toHaveLength(1)
+    expect(screen.getByText('Reply sent')).toBeInTheDocument()
+  })
+
+  it('groups the full stream, so an intervening event keeps runs split in every tab', () => {
+    const events = [
+      makeActivity({ id: 'm3', kind: 'message', summary: 'Check mail' }),
+      makeActivity({ id: 't2', kind: 'tool', summary: 'Running Bash', tool: 'Bash' }),
+      makeActivity({ id: 'm1', kind: 'message', summary: 'Check mail' }),
+    ]
+    render(<ActivityFeed activities={events} aliases={{}} onSelect={vi.fn()} />)
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Messages' }))
+    expect(screen.getAllByText('Check mail')).toHaveLength(2)
+    expect(screen.queryByText('Running Bash')).not.toBeInTheDocument()
+  })
+
+  it('shows alias and counter together and opens the newest event of a repeat', () => {
+    const onSelect = vi.fn()
+    const repeated = [
+      makeActivity({ id: 'p2', kind: 'message', summary: 'Check mailbox' }),
+      makeActivity({ id: 'p1', kind: 'message', summary: 'Check mailbox' }),
+    ]
+    render(
+      <ActivityFeed
+        activities={repeated}
+        aliases={{ 'Check mailbox': 'Mail check' }}
+        onSelect={onSelect}
+      />,
+    )
+    const row = screen.getByText('Mail check (2)')
+    expect(screen.queryByText('Check mailbox')).not.toBeInTheDocument()
+    fireEvent.click(row)
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }))
   })
 })
