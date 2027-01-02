@@ -35,7 +35,7 @@ export function ActivityFeed({ activities, aliases, onSelect }: Props) {
   )
 
   return (
-    <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0">
+    <Card className="flex min-h-0 max-lg:h-[70dvh] flex-col gap-0 overflow-hidden py-0">
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b px-4 py-3">
         <div className="min-w-0">
           <CardTitle className="text-sm font-semibold">Live activity</CardTitle>

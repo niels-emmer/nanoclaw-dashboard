@@ -140,6 +140,23 @@
     margin: 0;
     overflow: hidden;
   }
+  /*
+   * Below the lg breakpoint (1024px) the 1080p wallboard layout no longer fits
+   * a phone or portrait tablet, so the page becomes a normal scrolling column.
+   * Widths >= 1024px keep the fixed, never-scrolling single-screen display.
+   */
+  @media (max-width: 1023.98px) {
+    html,
+    body,
+    #root {
+      height: auto;
+    }
+    body {
+      min-height: 100dvh;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+  }
 }
 
 @keyframes flow-dash {

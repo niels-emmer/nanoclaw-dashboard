@@ -44,6 +44,14 @@
 
 ### Fixed
 
+- **Phone / narrow viewport: the page scrolls and the routing flow renders** —
+  below the `lg` breakpoint (1024 px) the `html/body/#root` height lock and
+  `body { overflow: hidden }` are lifted so the page scrolls as a single column
+  with `min-height: 100dvh`; `RoutingFlow` no longer collapses to a 0 px
+  viewport (it draws at a fixed 0.9 scale in a horizontally pannable canvas) and
+  `ActivityFeed` caps at `70dvh` with its own scroll. Widths ≥ 1024 px
+  (1080p/720p TVs) render exactly as before. See ADR 0040.
+
 - **Stale active tool after an interrupted turn** — `OpenCodeStatusReader` now
   only treats a `running` tool part as live when it belongs to the session's
   newest message. An orphaned `running` part left by a killed/interrupted
