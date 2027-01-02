@@ -109,8 +109,9 @@ nanoclaw-dashboard/
   these primitives, self-hosted Geist fonts (no CDN), lucide icons.
 - **Display mode**: KPI header, conditional attention banner, ~60% RoutingFlow
   (layered channels → primaries → agents, unlinked tray), ~40% right column
-  (ActivityFeed with ActiveWork underneath at ~20% of the column height,
-  min 12rem so one card row fits).
+  (ActivityFeed fills the rest; ActiveWork underneath auto-sizes: one card row
+  minimum — 3 cards on 1080p — grows per row with active tasks, capped at
+  3 rows / 45vh then scrolls, shrinks back as tasks finish).
   No separate roster strip; agent nodes carry state/tool/context.
 - Legible at TV distance: base 14–16 px, KPI numbers large, labels ≥11 px;
   verify light/dark at 1920×1080 and 1280×720.

@@ -58,9 +58,11 @@ The HTTP surface is GET-only and the backup tools are host-side.
   per currently working agent: agent tile and name, tool icon/name (or
   Thinking / Responding), task title and excerpt, and tool elapsed time. Cards
   appear left-to-right, top-to-bottom, fade in quickly, fade out slower when
-  the task ends (the rest reflow), and open the agent sheet on click. On the
-  wallboard the strip takes roughly the bottom 20% of the right-hand column
-  (never shorter than one card row); below `lg` it stacks under the feed.
+  the task ends (the remaining cards reflow at once), and open the agent sheet
+  on click. On the wallboard the strip reserves one card row by default
+  (3 cards on a 1080p TV) and grows a row at a time as more tasks are active
+  (capped at 3 rows / 45vh, then scrolls), shrinking back as tasks finish;
+  below `lg` it stacks under the feed.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
   filterable by All / Messages / Tools / Alerts. Consecutive identical messages
   collapse into one row with a `(nn)` repeat counter (a different message breaks

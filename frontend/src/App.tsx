@@ -80,7 +80,7 @@ export default function App() {
           selectedAgentId={selectedAgentId}
           onAgentSelect={(id) => setSelectedAgentId(id)}
         />
-        <div className="grid min-h-0 grid-cols-1 gap-3 lg:grid-rows-[minmax(0,4fr)_minmax(12rem,1fr)]">
+        <div className="grid min-h-0 grid-cols-1 gap-3 lg:grid-rows-[minmax(0,1fr)_auto]">
           <ActivityFeed activities={activities} aliases={aliases} onSelect={(event) => setSelectedActivity(event)} />
           <ActiveWork agents={snapshot.agents} onAgentSelect={(id) => setSelectedAgentId(id)} />
         </div>

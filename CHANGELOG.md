@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Active work auto-height** — the panel now reserves one card row by default
+  (3 cards per row on a 1080p TV) and grows row by row as more tasks are
+  active (capped at 3 rows / `min(45vh, 27rem)`, then scrolls), shrinking back
+  as tasks finish; the right column is now `minmax(0,1fr)` feed + `auto`
+  ActiveWork instead of a fixed 80/20 split. Fading cards are lifted out of
+  the grid flow (frozen position, absolute overlay) so the remaining cards
+  reflow immediately and a hand-off no longer bounces the panel to 2 rows for
+  the 420 ms fade.
+
 ### Added
 
 - **Active work panel** — a strip under **Live activity** with one card per
