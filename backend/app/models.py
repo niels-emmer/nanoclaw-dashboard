@@ -1,4 +1,4 @@
-"""Canonical dashboard protocol models (schema 1.3.0).
+"""Canonical dashboard protocol models (schema 1.4.0).
 
 The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
 on-demand detail. frontend/src/lib/types.ts mirrors these models.
@@ -10,7 +10,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.3.0"
+SCHEMA_VERSION = "1.4.0"
 
 AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
 Liveness = Literal["alive", "stale", "unknown"]
@@ -53,6 +53,13 @@ class AgentSnapshot(BaseModel):
     session_id: Optional[str] = None
     skills: List[str] = Field(default_factory=list)
     primary: bool = False
+    effort: Optional[str] = None
+    mcp_servers: List[str] = Field(default_factory=list)
+    mounts: List[str] = Field(default_factory=list)
+    remote_commands_today: int = 0
+    remote_denied_today: int = 0
+    last_remote_command: Optional[str] = None
+    last_remote_command_at: Optional[str] = None
 
 
 class ChannelBucket(BaseModel):
@@ -61,6 +68,10 @@ class ChannelBucket(BaseModel):
     count: int
     agent_ids: List[str] = Field(default_factory=list)
     active_agents: int = 0
+    policy: Optional[str] = None
+    open: bool = False
+    is_group: bool = False
+    instance: Optional[str] = None
 
 
 class TopologyEdge(BaseModel):
@@ -80,6 +91,28 @@ class Alert(BaseModel):
     title: str
     detail: str = ""
     agent_id: Optional[str] = None
+
+
+class UnregisteredSender(BaseModel):
+    channel: str
+    subject: Optional[str] = None
+    reason: str = ""
+    messages: int = 0
+    first_seen: Optional[str] = None
+    last_seen: Optional[str] = None
+
+
+class ExposureSummary(BaseModel):
+    unregistered_total: int = 0
+    unregistered_recent_24h: int = 0
+    unregistered_messages: int = 0
+    unregistered: List[UnregisteredSender] = Field(default_factory=list)
+    open_channels: List[str] = Field(default_factory=list)
+    owners: int = 0
+    admins: int = 0
+    users: int = 0
+    dm_mappings: int = 0
+    memberships: int = 0
 
 
 class PendingDecision(BaseModel):
@@ -143,6 +176,7 @@ class DashboardSnapshot(BaseModel):
     system: SystemHealth = Field(default_factory=SystemHealth)
     alerts: List[Alert] = Field(default_factory=list)
     pending: List[PendingDecision] = Field(default_factory=list)
+    exposure: ExposureSummary = Field(default_factory=ExposureSummary)
 
 
 class ActivityEvent(BaseModel):

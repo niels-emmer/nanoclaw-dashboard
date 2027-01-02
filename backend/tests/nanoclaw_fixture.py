@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -26,15 +26,28 @@ def make_nanoclaw_fixture(root: Path) -> Path:
         CREATE TABLE agent_groups (id TEXT PRIMARY KEY, name TEXT, folder TEXT, agent_provider TEXT, created_at TEXT);
         INSERT INTO agent_groups VALUES ('ag-main', 'Marvin', 'main', 'claude', '2026-01-01');
         INSERT INTO agent_groups VALUES ('ag-worker', 'Researcher', 'researcher', 'claude', '2026-01-01');
-        CREATE TABLE container_configs (agent_group_id TEXT PRIMARY KEY, provider TEXT, model TEXT, skills TEXT, assistant_name TEXT);
-        INSERT INTO container_configs VALUES ('ag-main', 'claude', 'claude-sonnet-4-5', '"all"', 'Marvin');
-        INSERT INTO container_configs VALUES ('ag-worker', 'claude', 'claude-haiku-4-5', '["search"]', 'Researcher');
+        CREATE TABLE container_configs (agent_group_id TEXT PRIMARY KEY, provider TEXT, model TEXT, skills TEXT, assistant_name TEXT, effort TEXT, mcp_servers TEXT, additional_mounts TEXT);
+        INSERT INTO container_configs VALUES ('ag-main', 'claude', 'claude-sonnet-4-5', '"all"', 'Marvin', 'high', '{"calendar":{"command":"cal","env":{"TOKEN":"secret"}},"weather":{"command":"weather"}}', '[{"hostPath":"/home/x/.cal","containerPath":".calendar-mcp","readonly":false}]');
+        INSERT INTO container_configs VALUES ('ag-worker', 'claude', 'claude-haiku-4-5', '["search"]', 'Researcher', 'low', '{}', '[]');
         CREATE TABLE sessions (id TEXT PRIMARY KEY, agent_group_id TEXT, messaging_group_id TEXT, thread_id TEXT, agent_provider TEXT, status TEXT, container_status TEXT, last_active TEXT, created_at TEXT);
         INSERT INTO sessions VALUES ('sess-1', 'ag-main', 'mg-1', NULL, 'claude', 'active', 'running', '2026-12-31T10:00:00Z', '2026-12-01T00:00:00Z');
-        CREATE TABLE messaging_groups (id TEXT PRIMARY KEY, channel_type TEXT, platform_id TEXT, instance TEXT, name TEXT, is_group INTEGER, created_at TEXT);
-        INSERT INTO messaging_groups VALUES ('mg-1', 'whatsapp', '123', 'whatsapp', 'Chat', 0, '2026-01-01');
-        INSERT INTO messaging_groups VALUES ('mg-2', 'matrix', '456', 'matrix', 'Room', 1, '2026-01-01');
-        INSERT INTO messaging_groups VALUES ('mg-9', 'telegram', '789', 'telegram', 'New chat', 0, '2026-01-01');
+        CREATE TABLE messaging_groups (id TEXT PRIMARY KEY, channel_type TEXT, platform_id TEXT, instance TEXT, name TEXT, is_group INTEGER, created_at TEXT, unknown_sender_policy TEXT, denied_at TEXT);
+        INSERT INTO messaging_groups VALUES ('mg-1', 'whatsapp', '123', 'whatsapp', 'Chat', 0, '2026-01-01', 'request_approval', NULL);
+        INSERT INTO messaging_groups VALUES ('mg-2', 'matrix', '456', 'matrix', 'Room', 1, '2026-01-01', 'strict', NULL);
+        INSERT INTO messaging_groups VALUES ('mg-9', 'telegram', '789', 'telegram', 'New chat', 0, '2026-01-01', 'public', NULL);
+        CREATE TABLE users (id TEXT PRIMARY KEY, kind TEXT, display_name TEXT, created_at TEXT);
+        INSERT INTO users VALUES ('u-1', 'whatsapp', 'Owner', '2026-01-01');
+        INSERT INTO users VALUES ('u-2', 'whatsapp', 'Friend', '2026-01-01');
+        CREATE TABLE user_roles (user_id TEXT, role TEXT, agent_group_id TEXT, granted_by TEXT, granted_at TEXT);
+        INSERT INTO user_roles VALUES ('u-1', 'owner', NULL, NULL, '2026-01-01');
+        INSERT INTO user_roles VALUES ('u-2', 'admin', NULL, 'u-1', '2026-01-02');
+        CREATE TABLE agent_group_members (user_id TEXT, agent_group_id TEXT, added_by TEXT, added_at TEXT);
+        INSERT INTO agent_group_members VALUES ('u-2', 'ag-main', 'u-1', '2026-01-02');
+        CREATE TABLE user_dms (user_id TEXT, channel_type TEXT, messaging_group_id TEXT, resolved_at TEXT);
+        INSERT INTO user_dms VALUES ('u-1', 'whatsapp', 'mg-1', '2026-01-01');
+        CREATE TABLE unregistered_senders (channel_type TEXT, platform_id TEXT, user_id TEXT, sender_name TEXT, reason TEXT, messaging_group_id TEXT, agent_group_id TEXT, message_count INTEGER NOT NULL DEFAULT 1, first_seen TEXT, last_seen TEXT, PRIMARY KEY (channel_type, platform_id));
+        INSERT INTO unregistered_senders VALUES ('whatsapp', '31645012364@s.whatsapp.net', '31645012364@s.whatsapp.net', '31645012364@s.whatsapp.net', 'no_agent_wired', 'mg-1', 'ag-main', 87, '2026-08-28T19:20:01.341Z', '2027-01-01T11:47:03.861Z');
+        INSERT INTO unregistered_senders VALUES ('whatsapp', '31615114399@s.whatsapp.net', '31615114399@s.whatsapp.net', '31615114399@s.whatsapp.net', 'no_agent_wired', NULL, NULL, 450, '2026-07-04T10:01:44.909Z', '2026-12-20T19:47:27.307Z');
         CREATE TABLE messaging_group_agents (id TEXT PRIMARY KEY, messaging_group_id TEXT, agent_group_id TEXT, priority INTEGER, created_at TEXT);
         INSERT INTO messaging_group_agents VALUES ('w-1', 'mg-1', 'ag-main', 0, '2026-01-01');
         INSERT INTO messaging_group_agents VALUES ('w-2', 'mg-2', 'ag-main', 0, '2026-01-01');
@@ -180,4 +193,48 @@ def make_nanoclaw_fixture(root: Path) -> Path:
     (root / "logs" / "nanoclaw.log").write_text(
         "[10:00:00.000] INFO NanoClaw started\n[10:00:01.000] ERROR something broke\n"
     )
+
+    # ssh-mcp audit log for the main session (today: 1 allow + 1 deny, plus an old one)
+    audit_dir = session_dir / "opencode-xdg" / "ssh-mcp"
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    later = (datetime.now(timezone.utc) + timedelta(seconds=1)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    audit_lines = [
+        {
+            "mcpRequestId": 1,
+            "profile": "vps",
+            "user": "zaph0d",
+            "command": "docker logs --tail 60 mcp-todolist",
+            "commandClass": "read-only",
+            "binary": "docker",
+            "decision": "allow",
+            "exitCode": 0,
+            "durationMs": 120,
+            "timestamp": now,
+        },
+        {
+            "mcpRequestId": 2,
+            "profile": "vps",
+            "user": "zaph0d",
+            "command": "curl -H 'Authorization: Bearer abc123' https://example.test",
+            "commandClass": "safe",
+            "binary": "curl",
+            "decision": "deny",
+            "exitCode": 1,
+            "durationMs": 40,
+            "timestamp": later,
+        },
+        {
+            "mcpRequestId": 3,
+            "profile": "vps",
+            "user": "zaph0d",
+            "command": "ls -la",
+            "commandClass": "safe",
+            "binary": "ls",
+            "decision": "allow",
+            "exitCode": 0,
+            "durationMs": 10,
+            "timestamp": "2026-01-01T00:00:00.000Z",
+        },
+    ]
+    (audit_dir / "audit.log").write_text("\n".join(json.dumps(line) for line in audit_lines) + "\n")
     return root

@@ -14,6 +14,7 @@ nanoclaw checkout (read-only mount)
   ├─ data/v2-sessions/*/**.db       → session watchers (messages, tool state, acks, deliveries, heartbeat)
   ├─ data/v2-sessions/*/*/opencode-xdg/opencode/opencode.db + .../.claude-shared/projects/**/*.jsonl
   │                                  → incremental usage tracker (tokens/context/cost)
+  ├─ data/v2-sessions/*/*/opencode-xdg/ssh-mcp/audit.log → ssh-mcp command audit (allow/deny counts, last command)
   ├─ logs/nanoclaw.log              → log tailer
   └─ package.json, /proc            → host metrics + version
 
@@ -28,7 +29,7 @@ frontend (React 19 + Tailwind v4 + shadcn/ui)
 ```
 
 Both the live source (`NANOCLAW_ENABLED=true`) and the mock source produce the
-same schema (`schema_version` `1.3.0`). If the live source cannot be opened, the
+same schema (`schema_version` `1.4.0`). If the live source cannot be opened, the
 backend serves an explicit `unavailable` snapshot — **it never silently shows
 mock data on a live display**. Mock mode (`NANOCLAW_ENABLED=false`) intentionally
 renders synthetic data and labels the UI “Mock data”.
@@ -49,6 +50,7 @@ renders synthetic data and labels the UI “Mock data”.
 | `telemetry/mock.py` | Mock source: `default` and `demo` profiles including topology, usage, pending decisions, logs, sample messages |
 | `telemetry/nanoclaw/central.py` | Read-only `v2.db` reader with explicit schema probe (`SchemaError` on missing required tables/columns) |
 | `telemetry/nanoclaw/source.py` | Live source: session watchers, topology, alerts, live active-state derivation, snapshot assembly, REST data |
+| `telemetry/nanoclaw/ssh_audit.py` | Read-only ssh-mcp `audit.log` reader: allow/deny counts for today + last command (credential patterns redacted, truncated) |
 | `telemetry/nanoclaw/opencode_status.py` | Live turn-state reader for OpenCode DBs: running tool/thinking/responding phases, tool start times and tool start/finish activity events |
 | `telemetry/nanoclaw/usage.py` | Incremental usage tracker: OpenCode `opencode.db` (rowid-incremental assistant turns with recorded cost) + Claude-style JSONL (backfill today from EOF backwards, tail appended bytes); dedupes assistant message ids |
 | `telemetry/nanoclaw/logs.py` | Rotation-safe log tailer (ANSI strip, level parse, 300-line ring) |
@@ -59,12 +61,13 @@ renders synthetic data and labels the UI “Mock data”.
 ### Live reader notes
 
 - SQLite is opened read-only (`mode=ro`, `PRAGMA query_only=ON`). Session DBs are only queried when their mtime changes.
-- Required central tables are probed at startup: `agent_groups`, `sessions`, `container_configs`, `messaging_groups`, `messaging_group_agents`, `agent_destinations`; `pending_approvals`, `pending_questions`, `pending_channel_approvals` and `pending_sender_approvals` are optional (probed per column before querying).
+- Required central tables are probed at startup: `agent_groups`, `sessions`, `container_configs`, `messaging_groups`, `messaging_group_agents`, `agent_destinations`; `pending_approvals`, `pending_questions`, `pending_channel_approvals`, `pending_sender_approvals`, `unregistered_senders`, `user_roles`, `users`, `user_dms` and `agent_group_members` are optional (probed per column before querying).
 - Topology comes from real wiring: `messaging_group_agents` (chat → agent) aggregated per channel type, plus `agent_destinations` where `target_type='agent'` (agent → agent). There is no guessed “orchestrator”; primary agents are those wired to channels.
 - Token/context usage is read from OpenCode session DBs (`message.data` JSON: `tokens`, `cost`, `modelID`) and Claude-style JSONL (`message.usage`), for today only. Claude-style entries use pricing from `backend/app/pricing.py` or `NANOCLAW_PRICING_FILE`; OpenCode costs are taken directly when recorded. Other harnesses show “—”.
 - **Active/working state** combines signals: fresh session `.heartbeat` mtime (touched while a turn streams, ≤15 s), `processing_ack` claims (status `processing`, ≤120 s with freshness guard), live OpenCode turn parts (a `running` tool part, or an open assistant message → thinking/responding), and Claude `container_state` for the Claude provider. `state="running"` and `active=true` mean the agent is currently working; containers that are merely up are `idle`. Tool progress comes from opencode parts or `container_state`; OpenCode tool start/finish transitions also emit `tool` activity events. A `running` OpenCode tool part only counts when it belongs to the session's newest message: an interrupted/killed turn can leave an orphaned `running` part, and any newer message proves the agent moved past it. (A stale part in the newest message is still capped at 30 minutes.)
 - Stale-heartbeat alerts were removed: this nanoclaw runtime does not update `.heartbeat` continuously while idle, so alerts cover tool runs exceeding their declared timeout / 5 minutes instead.
-- Alerts: pending decisions (`kind: "pending"` — one summary alert counting approvals, questions and channel/sender requests), tool runs exceeding timeout or 5 minutes, context ≥85%, recent log errors, source degraded.
+- Alerts: pending decisions (`kind: "pending"` — one summary alert counting approvals, questions and channel/sender requests), exposure (`kind: "exposure"` — open channel other than the local CLI, unknown senders active in the last 24 h), tool runs exceeding timeout or 5 minutes, context ≥85%, recent log errors, source degraded.
+- Capability surface: `container_configs.mcp_servers` contributes **server names only** (its env blocks hold literal credentials — never read them); `additional_mounts` contributes container paths only. `agents[].remote_*` summarises the ssh-mcp audit log, with obvious credential patterns redacted.
 - Pending decisions come from four tables: `pending_approvals` (status `pending`, incl. `expires_at`/`options_json`), `pending_questions` (question title + choice labels), `pending_channel_approvals` and `pending_sender_approvals` (envelope text unwrapped by `util.extract_text`).)
 
 ## Frontend (`frontend/src/`)

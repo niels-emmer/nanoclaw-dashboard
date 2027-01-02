@@ -9,16 +9,18 @@ from app.models import (
     AgentSnapshot,
     Alert,
     DashboardSnapshot,
+    ExposureSummary,
     LogLine,
     PendingDecision,
     SCHEMA_VERSION,
     SourceStatus,
     TokenTotals,
+    UnregisteredSender,
 )
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "1.3.0"
+    assert SCHEMA_VERSION == "1.4.0"
 
 
 def test_frontend_types_match_backend_schema():
@@ -36,6 +38,8 @@ def test_frontend_types_match_backend_schema():
         LogLine,
         AgentMessage,
         PendingDecision,
+        ExposureSummary,
+        UnregisteredSender,
     ):
         for field_name in model.model_fields:
             assert re.search(rf"\b{field_name}\??:\s", content), f"{model.__name__}.{field_name} missing in types.ts"

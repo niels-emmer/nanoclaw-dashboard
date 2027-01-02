@@ -27,6 +27,7 @@ from .config_files import collect_config_groups, read_config_file
 from .host import HostMetrics, instance_info
 from .logs import LogTailer
 from .opencode_status import OpenCodeStatusReader
+from .ssh_audit import SshAuditReader
 from .usage import UsageTracker
 
 log = get_logger(__name__)
@@ -318,6 +319,7 @@ class NanoclawSource(TelemetrySource):
         self.pricing = Pricing(settings.pricing_file)
         self.usage = UsageTracker(self.root, self.pricing)
         self.opencode = OpenCodeStatusReader(self.sessions_root)
+        self.ssh_audit = SshAuditReader(self.sessions_root)
         self.logs_tailer = LogTailer(settings.logs_path)
         self.host = HostMetrics(self.root)
         self.poll_interval_s = settings.poll_interval_ms / 1000.0
@@ -714,6 +716,7 @@ class NanoclawSource(TelemetrySource):
             hb_fresh or claim_min <= CLAIM_GRACE_MS or oc_running
         )
 
+        audit = self.ssh_audit.summary(gid)
         tool_state = self._tool_runtime.get(gid) or {}
         runtime_tool = tool_state.get("tool")
         started_epoch = _iso_to_epoch(tool_state.get("started_at")) or _iso_to_epoch(
@@ -779,6 +782,13 @@ class NanoclawSource(TelemetrySource):
             "session_id": session.get("id") if session else None,
             "skills": cfg.get("skills") or [],
             "primary": gid in primary,
+            "effort": cfg.get("effort"),
+            "mcp_servers": cfg.get("mcp_servers") or [],
+            "mounts": cfg.get("mounts") or [],
+            "remote_commands_today": int(audit.get("allowed_today") or 0) + int(audit.get("denied_today") or 0),
+            "remote_denied_today": int(audit.get("denied_today") or 0),
+            "last_remote_command": audit.get("last_command"),
+            "last_remote_command_at": audit.get("last_command_at"),
         }
 
     def _build_topology(self, agents: List[dict], primary: set[str]) -> dict:
@@ -795,13 +805,29 @@ class NanoclawSource(TelemetrySource):
             agents_by_channel.setdefault(ctype, set()).add(gid)
             wired_agents.setdefault(ctype, set())
         counts: Dict[str, int] = {}
+        channel_meta: Dict[str, dict] = {}
         for mg in mg_by_id.values():
             ctype = mg.get("channel_type") or "unknown"
             counts[ctype] = counts.get(ctype, 0) + 1
+            info = channel_meta.setdefault(ctype, {"policies": set(), "instances": set(), "is_group": False})
+            info["policies"].add(str(mg.get("unknown_sender_policy") or "strict").lower())
+            if mg.get("instance"):
+                info["instances"].add(str(mg["instance"]))
+            if mg.get("is_group"):
+                info["is_group"] = True
         running = {a["id"] for a in agents if a["state"] == "running"}
         channels = []
         for ctype, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
             wired = agents_by_channel.get(ctype, set())
+            meta = channel_meta.get(ctype, {"policies": {"strict"}, "instances": set(), "is_group": False})
+            policies = meta["policies"]
+            policy = (
+                "public"
+                if "public" in policies
+                else "request_approval"
+                if "request_approval" in policies
+                else "strict"
+            )
             channels.append(
                 {
                     "id": ctype,
@@ -809,6 +835,10 @@ class NanoclawSource(TelemetrySource):
                     "count": count,
                     "agent_ids": sorted(wired),
                     "active_agents": len(wired & running),
+                    "policy": policy,
+                    "open": policy == "public",
+                    "is_group": bool(meta["is_group"]),
+                    "instance": next(iter(sorted(meta["instances"])), None),
                 }
             )
         edges = []
@@ -931,13 +961,89 @@ class NanoclawSource(TelemetrySource):
             "agent_id": None,
         }
 
+    def _build_exposure(self) -> dict:
+        now = _now_epoch()
+        recent_cut = now - 86_400
+        items: List[dict] = []
+        recent = 0
+        messages_total = 0
+        for row in self._central.get("unregistered", []):
+            last_epoch = _iso_to_epoch(normalize_timestamp(row.get("last_seen")))
+            if last_epoch is not None and last_epoch >= recent_cut:
+                recent += 1
+            count = int(row.get("message_count") or 0)
+            messages_total += count
+            items.append(
+                {
+                    "channel": channel_label(row.get("channel_type")),
+                    "subject": row.get("sender_name") or row.get("platform_id"),
+                    "reason": str(row.get("reason") or ""),
+                    "messages": count,
+                    "first_seen": normalize_timestamp(row.get("first_seen")),
+                    "last_seen": normalize_timestamp(row.get("last_seen")),
+                }
+            )
+        roles = self._central.get("roles", [])
+        owners = sum(1 for r in roles if str(r.get("role") or "").lower() == "owner")
+        admins = sum(1 for r in roles if str(r.get("role") or "").lower() == "admin")
+        open_channels = sorted(
+            {
+                str(mg.get("channel_type") or "unknown")
+                for mg in self._central.get("messaging_groups", {}).values()
+                if str(mg.get("unknown_sender_policy") or "").lower() == "public"
+            }
+        )
+        return {
+            "unregistered_total": len(items),
+            "unregistered_recent_24h": recent,
+            "unregistered_messages": messages_total,
+            "unregistered": items,
+            "open_channels": open_channels,
+            "owners": owners,
+            "admins": admins,
+            "users": int(self._central.get("users_total") or 0),
+            "dm_mappings": int(self._central.get("dm_count") or 0),
+            "memberships": int(self._central.get("memberships") or 0),
+        }
+
     def _build_alerts(
-        self, agents: List[dict], source_ok: bool = True, pending: Optional[List[dict]] = None
+        self,
+        agents: List[dict],
+        source_ok: bool = True,
+        pending: Optional[List[dict]] = None,
+        exposure: Optional[dict] = None,
     ) -> List[dict]:
         alerts: List[dict] = []
         pending_alert = self._pending_alert(pending or [])
         if pending_alert:
             alerts.append(pending_alert)
+        exposure = exposure or {}
+        open_risky = [c for c in exposure.get("open_channels", []) if c != "cli"]
+        if open_risky:
+            alerts.append(
+                {
+                    "id": "open-channel",
+                    "kind": "exposure",
+                    "severity": "warning",
+                    "title": f"Open channel{'s' if len(open_risky) > 1 else ''}: "
+                    + ", ".join(channel_label(c) for c in open_risky),
+                    "detail": "Unknown senders are accepted without approval",
+                    "agent_id": None,
+                }
+            )
+        if exposure.get("unregistered_recent_24h"):
+            alerts.append(
+                {
+                    "id": "unregistered-senders",
+                    "kind": "exposure",
+                    "severity": "warning",
+                    "title": f"{exposure['unregistered_recent_24h']} unknown sender"
+                    f"{'s' if exposure['unregistered_recent_24h'] > 1 else ''} messaged in the last 24h",
+                    "detail": f"{exposure.get('unregistered_total', 0)} total · "
+                    f"{exposure.get('unregistered_messages', 0)} messages",
+                    "agent_id": None,
+                }
+            )
         for agent in agents:
             tool = agent.get("current_tool")
             elapsed = agent.get("tool_elapsed_ms")
@@ -1011,6 +1117,7 @@ class NanoclawSource(TelemetrySource):
         system["total_sessions"] = len(self._sessions)
         instance = instance_info(self.root)
         pending = self._build_pending()
+        exposure = self._build_exposure()
         return {
             "schema_version": SCHEMA_VERSION,
             "generated_at": utc_now_iso(),
@@ -1020,8 +1127,9 @@ class NanoclawSource(TelemetrySource):
             "topology": topology,
             "usage": usage,
             "system": system,
-            "alerts": self._build_alerts(agents, pending=pending),
+            "alerts": self._build_alerts(agents, pending=pending, exposure=exposure),
             "pending": pending,
+            "exposure": exposure,
         }
 
     async def stream(self):

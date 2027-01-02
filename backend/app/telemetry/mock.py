@@ -397,11 +397,19 @@ class MockSource(TelemetrySource):
                     "session_id": f"mock-session-{agent_id}",
                     "skills": ["agent-infra", "memory"],
                     "primary": agent_id == primary,
+                    "effort": "high" if agent_id == primary else "low",
+                    "mcp_servers": ["atlas", "claimd", "weather"] if agent_id == primary else [],
+                    "mounts": ["projects"] if agent_id == primary else [],
+                    "remote_commands_today": 3 if agent_id == primary else 0,
+                    "remote_denied_today": 0,
+                    "last_remote_command": "docker logs --tail 60 mcp-todolist" if agent_id == primary else None,
+                    "last_remote_command_at": utc_now_iso() if agent_id == primary else None,
                 }
             )
         totals["total"] = sum(totals[k] for k in ("input", "output", "cache_read", "cache_write"))
         channels = []
         for ctype, count in self.profile["channels"]:
+            is_open = self.profile_name == "demo" and ctype == "whatsapp"
             channels.append(
                 {
                     "id": ctype,
@@ -409,6 +417,10 @@ class MockSource(TelemetrySource):
                     "count": count,
                     "agent_ids": [primary],
                     "active_agents": 1 if self._agents[primary]["state"] == "running" else 0,
+                    "policy": "public" if is_open else "request_approval",
+                    "open": is_open,
+                    "is_group": ctype in ("whatsapp", "matrix"),
+                    "instance": ctype,
                 }
             )
         edges = [{"source": s, "target": t} for s, t in self.profile["edges"]]
@@ -416,6 +428,56 @@ class MockSource(TelemetrySource):
         pending_alert = self._pending_alert(self._pending)
         if pending_alert:
             alerts.append(pending_alert)
+        exposure = {
+            "unregistered_total": 0,
+            "unregistered_recent_24h": 0,
+            "unregistered_messages": 0,
+            "unregistered": [],
+            "open_channels": [],
+            "owners": 1 if self.profile_name == "demo" else 0,
+            "admins": 0,
+            "users": 3 if self.profile_name == "demo" else 0,
+            "dm_mappings": 1 if self.profile_name == "demo" else 0,
+            "memberships": 2 if self.profile_name == "demo" else 0,
+        }
+        if self.profile_name == "demo":
+            stamp = datetime.now(timezone.utc)
+            exposure.update(
+                {
+                    "unregistered_total": 2,
+                    "unregistered_recent_24h": 1,
+                    "unregistered_messages": 14,
+                    "open_channels": ["whatsapp"],
+                    "unregistered": [
+                        {
+                            "channel": "WhatsApp",
+                            "subject": "+31 6 12345678",
+                            "reason": "no_agent_wired",
+                            "messages": 9,
+                            "first_seen": (stamp - timedelta(days=6)).isoformat().replace("+00:00", "Z"),
+                            "last_seen": (stamp - timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+                        },
+                        {
+                            "channel": "WhatsApp",
+                            "subject": "+31 6 87654321",
+                            "reason": "no_agent_engaged",
+                            "messages": 5,
+                            "first_seen": (stamp - timedelta(days=12)).isoformat().replace("+00:00", "Z"),
+                            "last_seen": (stamp - timedelta(days=3)).isoformat().replace("+00:00", "Z"),
+                        },
+                    ],
+                }
+            )
+            alerts.append(
+                {
+                    "id": "unregistered-senders",
+                    "kind": "exposure",
+                    "severity": "warning",
+                    "title": "1 unknown sender messaged in the last 24h",
+                    "detail": "2 total · 14 messages",
+                    "agent_id": None,
+                }
+            )
         for agent in agents:
             if agent["context_percent"] and agent["context_percent"] >= 85:
                 alerts.append(
@@ -461,6 +523,7 @@ class MockSource(TelemetrySource):
                 ],
             },
             "pending": list(self._pending),
+            "exposure": exposure,
             "system": {
                 "hostname": "demo-host",
                 "nanoclaw_version": "mock-1.0.0",

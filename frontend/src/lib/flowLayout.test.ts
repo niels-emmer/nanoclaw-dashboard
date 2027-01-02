@@ -46,7 +46,7 @@ describe('computeFlowLayout', () => {
     const snapshot = makeSnapshot({
       agents,
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: agents.slice(1).map((agent) => ({ source: 'ag-marvin', target: agent.id })),
       },
     })
@@ -65,7 +65,7 @@ describe('computeFlowLayout', () => {
         makeAgent({ id: 'ag-b', label: 'B', primary: false }),
       ],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-a' },
           { source: 'ag-marvin', target: 'ag-b' },
@@ -149,7 +149,7 @@ describe('edge routing geometry', () => {
         makeAgent({ id: 'ag-child', label: 'Child', primary: false }),
       ],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-child' },
           { source: 'ag-child', target: 'ag-marvin' },
@@ -184,7 +184,7 @@ describe('edge routing geometry', () => {
         makeAgent({ id: 'ag-b', label: 'B', primary: false, activity_count: 1 }),
       ],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-a' },
           { source: 'ag-a', target: 'ag-b' },
@@ -239,7 +239,7 @@ describe('dynamic agent placement', () => {
     const snapshot = makeSnapshot({
       agents: [makeAgent(), head, ...peers, child],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-vibe' },
           ...peers.map((peer) => ({ source: 'ag-marvin', target: peer.id })),
@@ -276,7 +276,7 @@ describe('dynamic agent placement', () => {
         makeAgent({ id: 'ag-rs', label: 'Route Scout', primary: false, activity_count: 1 }),
       ],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-trip' },
           { source: 'ag-trip', target: 'ag-lg' },
@@ -307,7 +307,7 @@ describe('dynamic agent placement', () => {
     const snapshot = makeSnapshot({
       agents: [makeAgent(), head, ...peers, child],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-head' },
           ...peers.map((peer) => ({ source: 'ag-marvin', target: peer.id })),
@@ -339,7 +339,7 @@ describe('dynamic agent placement', () => {
     const snapshot = makeSnapshot({
       agents: [makeAgent(), head, ...peers, ...children],
       topology: {
-        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0, open: false, is_group: false }],
         edges: [
           { source: 'ag-marvin', target: 'ag-head' },
           ...peers.map((peer) => ({ source: 'ag-marvin', target: peer.id })),

@@ -101,13 +101,20 @@ export function RoutingFlow({ snapshot, activities, selectedAgentId, onAgentSele
             isRecent && 'border-info/70',
           )}
           style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
-          title={`${channel.label} · ${channel.count} chat${channel.count === 1 ? '' : 's'}`}
+          title={`${channel.label} · ${channel.count} chat${channel.count === 1 ? '' : 's'}${channel.policy ? ` · sender policy: ${channel.policy}` : ''}`}
         >
           {isRecent && (
             <span aria-hidden className="border-info pointer-events-none absolute -inset-0.5 rounded-lg border-2 opacity-80 motion-safe:animate-pulse" />
           )}
           <Icon className="text-muted-foreground size-4 shrink-0" />
           <span className="truncate text-sm font-medium">{channel.label}</span>
+          {channel.open && (
+            <span
+              className="bg-warning size-2 shrink-0 rounded-full"
+              aria-label="open to unknown senders"
+              title="Open channel — unknown senders allowed"
+            />
+          )}
           <Badge variant="muted" className="ml-auto shrink-0 px-1.5 py-0 text-[11px]">
             {channel.count}
           </Badge>
