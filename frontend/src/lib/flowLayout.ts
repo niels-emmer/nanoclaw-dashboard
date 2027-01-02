@@ -349,11 +349,20 @@ export function computeFlowLayout(snapshot: DashboardSnapshot, maxRows = MAX_ROW
 }
 
 function assignPorts(specs: EdgeSpec[]): void {
-  const endpoints = new Map<string, Array<{ spec: EdgeSpec; end: 'source' | 'target'; otherY: number }>>()
+  const endpoints = new Map<
+    string,
+    Array<{ spec: EdgeSpec; end: 'source' | 'target'; otherY: number; sameColumn: boolean; otherBelow: boolean }>
+  >()
   const add = (spec: EdgeSpec, end: 'source' | 'target', node: FlowNode, side: EdgeSide, other: FlowNode) => {
     const key = `${node.id}:${side}`
     if (!endpoints.has(key)) endpoints.set(key, [])
-    endpoints.get(key)!.push({ spec, end, otherY: other.y + other.height / 2 })
+    endpoints.get(key)!.push({
+      spec,
+      end,
+      otherY: other.y + other.height / 2,
+      sameColumn: other.column === node.column,
+      otherBelow: other.y + other.height / 2 > node.y + node.height / 2,
+    })
   }
   for (const spec of specs) {
     add(spec, 'source', spec.sourceNode, spec.sourceSide, spec.targetNode)
@@ -363,7 +372,16 @@ function assignPorts(specs: EdgeSpec[]): void {
     const nodeId = key.slice(0, key.lastIndexOf(':'))
     const node = items[0].end === 'source' ? items[0].spec.sourceNode : items[0].spec.targetNode
     if (!node || node.id !== nodeId) continue
-    items.sort((a, b) => a.otherY - b.otherY || a.spec.id.localeCompare(b.spec.id))
+    // Endpoints to a neighbour in the same column face each other: an upward
+    // link takes the top port, a downward one the bottom port, so a stacked
+    // pair can be routed with one short curve instead of looping around.
+    const rank = (item: (typeof items)[number]) => (item.sameColumn ? (item.otherBelow ? 2 : 0) : 1)
+    items.sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (rank(a) === 1 ? a.otherY - b.otherY : 0) ||
+        a.spec.id.localeCompare(b.spec.id),
+    )
     const count = items.length
     items.forEach((item, index) => {
       const y = node.y + (node.height * (index + 1)) / (count + 1)
@@ -471,6 +489,15 @@ class EdgeGeometry {
     return best
   }
 
+  /** True when no other node sits vertically between a and b in their column. */
+  private isAdjacentInColumn(a: FlowNode, b: FlowNode): boolean {
+    const top = Math.min(a.y, b.y)
+    const bottom = Math.max(a.y + a.height, b.y + b.height)
+    return !this.colNodes[a.column].some(
+      (node) => node.id !== a.id && node.id !== b.id && node.y >= top && node.y + node.height <= bottom,
+    )
+  }
+
   private routeBack(spec: EdgeSpec): string {
     const source = spec.sourceNode
     const target = spec.targetNode
@@ -478,9 +505,15 @@ class EdgeGeometry {
     const ty = spec.targetPortY ?? target.y + target.height / 2
 
     if (source.column === target.column) {
-      // Same-column edge: loop out to the left gutter and around the nearest outer lane.
       const sx = source.x
       const tx = target.x
+      if (this.isAdjacentInColumn(source, target)) {
+        // Stacked neighbours: one curve into the gutter, no detour.
+        const gutter = source.column > 0 ? this.gutters[source.column - 1] : sx - 16
+        const midX = Math.min(gutter, sx - 12, tx - 12)
+        return `M ${round(sx)} ${round(sy)} C ${round(midX)} ${round(sy)}, ${round(midX)} ${round(ty)}, ${round(tx)} ${round(ty)}`
+      }
+      // Same-column edge: loop out to the left gutter and around the nearest outer lane.
       const baseLeft = source.x
       const gOut = baseLeft - 24
       const gIn = baseLeft - 12

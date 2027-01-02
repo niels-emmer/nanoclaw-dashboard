@@ -4,6 +4,13 @@
 
 ### Changed
 
+- **Routing flow: direct same-column links** — a connection between two agents
+  stacked in the same column (e.g. mr-vibecoder ↔ Frontend Engineer on the live
+  hosts) used to leave the card, run out to the top/bottom lane and come back in
+  a handful of elbows. Ports on each side now order a same-column neighbour so
+  the pair faces each other, and a stacked pair draws one short S-curve in the
+  gutter beside the column instead; only links with other cards between them
+  keep the outer-lane loop. See ADR 0051.
 - **Routing flow: one bi-directional dotted connection + travelling message
   dots** — reciprocal agent links collapse into a single edge (drawn
   left-to-right when the pair spans columns) and every channel/agent link now

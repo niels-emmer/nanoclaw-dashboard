@@ -158,6 +158,69 @@ describe('edge routing geometry', () => {
     }
   })
 
+  it('routes a stacked same-column link directly between facing ports', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-up', label: 'Up', primary: false, activity_count: 3 }),
+        makeAgent({ id: 'ag-down', label: 'Down', primary: false, activity_count: 2 }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-up' },
+          { source: 'ag-marvin', target: 'ag-down' },
+          { source: 'ag-up', target: 'ag-down' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const up = layout.nodes.find((n) => n.id === 'agent:ag-up')!
+    const down = layout.nodes.find((n) => n.id === 'agent:ag-down')!
+    expect(up.column).toBe(down.column)
+    const link = layout.edges.find(
+      (e) => pairKey(e.source, e.target) === pairKey('agent:ag-up', 'agent:ag-down'),
+    )!
+    expect(link.route).toBe('back')
+    // One curve, no elbows: a single cubic that stays in the gutter beside the column.
+    expect(link.path.match(/[CLQ]/g)).toHaveLength(1)
+    const pts = points(link.path)
+    const [sx, sy] = pts[0]
+    const [tx, ty] = pts[pts.length - 1]
+    expect(Math.abs(sx - down.x)).toBeLessThan(0.2)
+    expect(Math.abs(tx - up.x)).toBeLessThan(0.2)
+    // Ports face each other: the lower card attaches near its top, the upper card near its bottom.
+    expect(sy).toBeGreaterThan(ty)
+    expect(sy).toBeLessThan(down.y + down.height / 2)
+    expect(ty).toBeGreaterThan(up.y + up.height / 2)
+    for (const [x] of pts) expect(x).toBeLessThanOrEqual(down.x)
+  })
+
+  it('loops a same-column link around the outer lane when another card sits between', () => {
+    const snapshot = makeSnapshot({
+      agents: [
+        makeAgent(),
+        makeAgent({ id: 'ag-a', label: 'A', primary: false, activity_count: 3 }),
+        makeAgent({ id: 'ag-b', label: 'B', primary: false, activity_count: 2 }),
+        makeAgent({ id: 'ag-c', label: 'C', primary: false, activity_count: 1 }),
+      ],
+      topology: {
+        channels: [{ id: 'cli', label: 'CLI', count: 1, agent_ids: ['ag-marvin'], active_agents: 0 }],
+        edges: [
+          { source: 'ag-marvin', target: 'ag-a' },
+          { source: 'ag-marvin', target: 'ag-b' },
+          { source: 'ag-marvin', target: 'ag-c' },
+          { source: 'ag-a', target: 'ag-c' },
+        ],
+      },
+    })
+    const layout = computeFlowLayout(snapshot)
+    const link = layout.edges.find((e) => pairKey(e.source, e.target) === pairKey('agent:ag-a', 'agent:ag-c'))!
+    expect(link.route).toBe('back')
+    // Detour: leaves the card, runs up to an outer lane and comes back (elbows, not one curve).
+    expect(link.path.match(/[LQ]/g)?.length ?? 0).toBeGreaterThan(2)
+  })
+
   it('draws a reciprocal link once, with a reverse path for the other direction', () => {
     const snapshot = makeSnapshot({
       agents: [
