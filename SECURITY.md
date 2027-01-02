@@ -41,7 +41,7 @@ explicit `NANOCLAW_ALLOWED_ORIGINS` allowlist) and rejects public hostnames
 even when `Origin` equals `Host`.
 
 The only write endpoint is `PATCH /api/ui-state`, which stores the dashboard's
-own UI preferences (activity aliases + theme) in a dashboard-owned JSON file
+own UI preferences (activity aliases, theme + dismissed banner notices) in a dashboard-owned JSON file
 (`NANOCLAW_STATE_FILE`, Compose mounts a dedicated `./state` directory at
 `/data`). It is origin-checked, JSON-only, size-limited and never touches the
 NanoClaw mount, which stays read-only. When the state file is unset (the public

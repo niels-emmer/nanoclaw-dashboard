@@ -176,7 +176,7 @@ async def ui_state_get(request: Request, response: Response) -> dict:
 
 @app.patch("/api/ui-state", dependencies=[Depends(_require_write_request)])
 async def ui_state_patch(patch: UiStatePatch) -> dict:
-    """Store dashboard UI preferences (aliases, theme).
+    """Store dashboard UI preferences (aliases, theme, dismissed notices).
 
     The only write route. Touches only the dashboard's own state file
     (``NANOCLAW_STATE_FILE``); never the read-only NanoClaw mount.

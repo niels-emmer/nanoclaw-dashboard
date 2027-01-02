@@ -3,7 +3,7 @@
 > Machine-readable description for agent integration. Keep this file current — agents read it instead of probing the service.
 
 Base URL: `http://localhost:8000` (Docker: `${BACKEND_PORT:-8000}`)
-Auth: none. Trusted-LAN / VPN deployment only. Telemetry is **read-only** (GET + WebSocket); the single write route is `PATCH /api/ui-state`, which stores the dashboard's own UI preferences (aliases + theme) in a dashboard-owned JSON file — never NanoClaw data.
+Auth: none. Trusted-LAN / VPN deployment only. Telemetry is **read-only** (GET + WebSocket); the single write route is `PATCH /api/ui-state`, which stores the dashboard's own UI preferences (aliases, theme, dismissed notices) in a dashboard-owned JSON file — never NanoClaw data.
 Schema version: `1.7.0`
 
 ## OpenAPI spec
@@ -136,17 +136,21 @@ when the agent or its tool output is unknown. Origin-checked.
 
 ### GET /api/ui-state
 
-Returns the host-level dashboard UI state: `{ "enabled": bool, "aliases": { "<exact summary>": "<alias>" }, "theme": "light" | "dark" | "system" | null }`.
-`enabled: false` means `NANOCLAW_STATE_FILE` is unset — the frontend stays on its
-browser `localStorage` cache. Origin-checked, `Cache-Control: no-store`.
+Returns the host-level dashboard UI state: `{ "enabled": bool, "aliases": { "<exact summary>": "<alias>" }, "theme": "light" | "dark" | "system" | null, "dismissed_alerts": ["<alert id>"] }`.
+`dismissed_alerts` lists the banner notices (alert `id`s) dismissed on the main
+screen; they still appear in Operations. `enabled: false` means
+`NANOCLAW_STATE_FILE` is unset — the frontend stays on its browser
+`localStorage` cache. Origin-checked, `Cache-Control: no-store`.
 
 ### PATCH /api/ui-state
 
-Partial update of the dashboard UI state (`aliases` and/or `theme`; omitted
-fields are preserved). Request body must be `application/json` (415 otherwise);
-unknown fields and out-of-range values return 422 (≤200 aliases, targets ≤200
-chars, labels ≤120 chars, whole file ≤64 KB). Returns the updated state with
-`enabled: true`, or 503 when storage is disabled or unwritable. Origin-checked.
+Partial update of the dashboard UI state (`aliases`, `theme` and/or
+`dismissed_alerts`; omitted fields are preserved). Request body must be
+`application/json` (415 otherwise); unknown fields and out-of-range values
+return 422 (≤200 aliases, targets ≤200 chars, labels ≤120 chars,
+`dismissed_alerts` a deduplicated list of ≤100 ids of 1–120 chars, whole file
+≤64 KB). Returns the updated state with `enabled: true`, or 503 when storage is
+disabled or unwritable. Origin-checked.
 
 ### GET /api/logs?limit=200&level=ERROR
 

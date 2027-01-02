@@ -48,7 +48,10 @@ The HTTP surface is GET-only and the backup tools are host-side.
   dashboard read-only: pending-decision alerts open the **Needs you** dialog
   (title, choices, age, expiry, source, agent), agent alerts open the agent
   sheet, log alerts open Operations → Logs, and Details opens the Operations
-  overview.
+  overview. Each notice has a **dismiss** (×) button that removes it from the
+  banner on every screen pointed at this backend (stored host-side); dismissed
+  notices stay listed under Operations → Overview → Alerts with a **dismissed**
+  badge and a **Restore** button.
 - **Exposure & access view** — unknown senders (`unregistered_senders`), open
   channels (`unknown_sender_policy = public`, marked with a warning dot on the
   flow and a banner alert when it is not the local CLI), roles/users and
@@ -179,9 +182,9 @@ checkout. For live mode set `NANOCLAW_ENABLED=true` and
 `NANOCLAW_HOST_DATA=/absolute/path/to/nanoclaw` (mounted read-only at
 `/nanoclaw`). The frontend nginx proxies `/ws/` and `/api/` to the backend.
 Compose also mounts `${NANOCLAW_HOST_STATE:-./state}` writable at `/data` for
-the dashboard's own UI state (`ui-state.json`: aliases + theme) — never the
-NanoClaw tree. The public demo override keeps the state file disabled, so demo
-aliases stay in the browser.
+the dashboard's own UI state (`ui-state.json`: aliases, theme + dismissed
+notices) — never the NanoClaw tree. The public demo override keeps the state
+file disabled, so demo UI state stays in the browser.
 
 ### Public demo instance
 
@@ -220,7 +223,7 @@ Host-specific values stay in the gitignored `.env` and are never committed.
 | `NANOCLAW_LOGS_FILE` | `<root>/logs/nanoclaw.log` | Log file tailed by the live source |
 | `NANOCLAW_HOST_DATA` | `.` | Host path mounted read-only at `NANOCLAW_CONTAINER_DATA`; point at your NanoClaw checkout for live Compose mode |
 | `NANOCLAW_CONTAINER_DATA` | `/nanoclaw` | In-container mount path for the NanoClaw checkout |
-| `NANOCLAW_HOST_STATE` | `./state` | Host path mounted writable at `/data` for dashboard UI state (aliases + theme); never the NanoClaw tree |
+| `NANOCLAW_HOST_STATE` | `./state` | Host path mounted writable at `/data` for dashboard UI state (aliases, theme, dismissed notices); never the NanoClaw tree |
 | `NANOCLAW_STATE_FILE` | unset (Compose: `/data/ui-state.json`) | Backend JSON file storing host-level UI state; unset disables it (browser-only) |
 | `NANOCLAW_PROXY_NETWORK` | empty | External reverse-proxy Docker network name (demo override only) |
 
@@ -240,11 +243,12 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
   run length); an intervening different entry starts a new run. In a feed item's
   dialog, **Add alias** replaces every message with that exact text in the live
   stream; expand a substituted message for **Edit / remove alias**. With a host
-  state file configured (Compose sets `NANOCLAW_STATE_FILE`), aliases and the
-  light/dark theme are stored host-level via `GET`/`PATCH /api/ui-state` and
-  other screens pick them up within 30 s; otherwise (and as a cache) they live
-  in browser `localStorage` (`nanoclaw-aliases`, `nanoclaw-theme`). No NanoClaw
-  data is written and there is no telemetry schema change.
+  state file configured (Compose sets `NANOCLAW_STATE_FILE`), aliases, the
+  light/dark theme and dismissed banner notices are stored host-level via
+  `GET`/`PATCH /api/ui-state` and other screens pick them up within 30 s;
+  otherwise (and as a cache) they live in browser `localStorage`
+  (`nanoclaw-aliases`, `nanoclaw-theme`, `nanoclaw-dismissed-alerts`). No
+  NanoClaw data is written and there is no telemetry schema change.
 - **Operations**: use the **Operations** button in the header for read-only
   Overview, Usage, Configuration, Logs and Backup tabs (the Backup tab is
   hidden on the compact layout below 1024 px).

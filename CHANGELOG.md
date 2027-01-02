@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Dismissible notices** — the attention banner's displayed notice gets a
+  dismiss (×) button that clears it from the banner; dismissals are stored in
+  the host UI state (`dismissed_alerts` in `NANOCLAW_STATE_FILE` via
+  `GET`/`PATCH /api/ui-state`) so every device pointed at the backend clears
+  the same notice, with browser `localStorage` (`nanoclaw-dismissed-alerts`)
+  as cache and demo/local fallback. Dismissed notices still show in
+  Operations → Overview → Alerts with a **dismissed** badge and a **Restore**
+  button, and stay hidden in the banner until restored (keyed by alert id).
+  No telemetry schema change (still 1.7.0). See ADR 0047.
+
 ### Changed
 
 - **Active work auto-height** — the panel now reserves one card row by default

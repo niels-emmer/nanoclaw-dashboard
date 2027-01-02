@@ -126,3 +126,35 @@ describe('OpsDialog hygiene card', () => {
     expect(screen.getByText('v2.1.25 · schema 17')).toBeInTheDocument()
   })
 })
+
+describe('OpsDialog alerts card', () => {
+  const alerts = [
+    {
+      id: 'pending-decisions',
+      kind: 'pending',
+      severity: 'warning' as const,
+      title: '4 decisions waiting on you',
+      detail: '1 question · 1 approval',
+    },
+    { id: 'log-errors', kind: 'log', severity: 'error' as const, title: '3 recent error lines', detail: '' },
+  ]
+
+  it('still lists dismissed notices with a restore action', () => {
+    const onRestoreAlert = vi.fn()
+    render(
+      <OpsDialog
+        open
+        onOpenChange={vi.fn()}
+        snapshot={makeSnapshot({ alerts })}
+        tab="overview"
+        onTabChange={vi.fn()}
+        dismissedAlerts={['pending-decisions']}
+        onRestoreAlert={onRestoreAlert}
+      />,
+    )
+    expect(screen.getByText('4 decisions waiting on you')).toBeInTheDocument()
+    expect(screen.getByText('dismissed')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Restore notice to banner/ }))
+    expect(onRestoreAlert).toHaveBeenCalledWith('pending-decisions')
+  })
+})

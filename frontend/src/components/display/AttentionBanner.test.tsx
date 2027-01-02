@@ -91,6 +91,32 @@ describe('AttentionBanner', () => {
     expect(screen.queryByRole('button', { name: 'Open agent' })).not.toBeInTheDocument()
   })
 
+  it('dismisses the displayed notice via the close button', () => {
+    const onDismiss = vi.fn()
+    render(
+      <AttentionBanner
+        alerts={[
+          { id: 'pending-decisions', kind: 'pending', severity: 'warning', title: '3 decisions waiting on you', detail: '' },
+          { id: 'log-errors', kind: 'log', severity: 'warning', title: '3 recent error lines', detail: '' },
+        ]}
+        onOpen={vi.fn()}
+        onDismiss={onDismiss}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }))
+    expect(onDismiss).toHaveBeenCalledWith('pending-decisions')
+  })
+
+  it('omits the dismiss button when no handler is given', () => {
+    render(
+      <AttentionBanner
+        alerts={[{ id: 'log-errors', kind: 'log', severity: 'warning', title: '3 recent error lines', detail: '' }]}
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Dismiss notice' })).not.toBeInTheDocument()
+  })
+
   it('offers a View logs action for log alerts', () => {
     const onOpenLogs = vi.fn()
     render(
