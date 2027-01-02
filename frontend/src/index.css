@@ -7,7 +7,7 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(0.985 0 0);
+  --background: oklch(0.972 0.005 265);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -25,7 +25,10 @@
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.55 0.217 274);
+  --brand: oklch(0.55 0.217 274);
+  --brand-foreground: oklch(0.985 0 0);
+  --brand-soft: oklch(0.955 0.03 274);
   --success: oklch(0.527 0.154 150.069);
   --warning: oklch(0.666 0.179 58.318);
   --info: oklch(0.546 0.245 262.881);
@@ -63,7 +66,10 @@
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.72 0.16 274);
+  --brand: oklch(0.72 0.16 274);
+  --brand-foreground: oklch(0.16 0.02 274);
+  --brand-soft: oklch(0.27 0.06 274);
   --success: oklch(0.723 0.219 149.579);
   --warning: oklch(0.769 0.188 70.08);
   --info: oklch(0.623 0.214 259.815);
@@ -104,6 +110,9 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);

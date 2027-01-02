@@ -166,9 +166,22 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
           <div>
             <div className="text-muted-foreground text-xs">Delivered / failed</div>
             <div className="font-medium tabular-nums">
-              {delivery.delivered_today} / {delivery.failed_today}
+              <span className="text-success">{delivery.delivered_today}</span>
+              {' / '}
+              <span className={delivery.failed_today > 0 ? 'text-destructive' : undefined}>{delivery.failed_today}</span>
               {delivery.success_percent != null ? (
-                <span className="text-muted-foreground ml-2 text-xs font-normal">{delivery.success_percent}%</span>
+                <span
+                  className={cn(
+                    'ml-2 text-xs font-normal',
+                    delivery.success_percent >= 99
+                      ? 'text-success'
+                      : delivery.success_percent < 90
+                        ? 'text-destructive'
+                        : 'text-warning',
+                  )}
+                >
+                  {delivery.success_percent}%
+                </span>
               ) : null}
             </div>
             <div className="text-muted-foreground text-xs">
@@ -207,7 +220,12 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
         <CardContent className="grid gap-x-6 gap-y-2 px-4 pb-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
           <div>
             <div className="text-muted-foreground text-xs">Last full backup</div>
-            <div className="font-medium tabular-nums">
+            <div
+              className={cn(
+                'font-medium tabular-nums',
+                system.backup_age_days != null && system.backup_age_days > 7 && 'text-warning',
+              )}
+            >
               {system.backup_age_days != null ? `${system.backup_age_days} days ago` : '—'}
             </div>
             <div className="text-muted-foreground text-xs">{system.backup_at ? formatTime(system.backup_at) : 'no backup found'}</div>
@@ -226,7 +244,9 @@ function OverviewPanel({ snapshot }: { snapshot: DashboardSnapshot }) {
             <div className="font-medium tabular-nums">
               {system.error_log_bytes ? `${(system.error_log_bytes / (1024 * 1024)).toFixed(1)} MB` : '—'}
             </div>
-            <div className="text-muted-foreground text-xs">{system.error_log_recent} error line{system.error_log_recent === 1 ? '' : 's'} in last 256 KB</div>
+            <div className={cn('text-xs', system.error_log_recent > 0 ? 'text-warning' : 'text-muted-foreground')}>
+              {system.error_log_recent} error line{system.error_log_recent === 1 ? '' : 's'} in last 256 KB
+            </div>
           </div>
           <div>
             <div className="text-muted-foreground text-xs">Version / schema</div>

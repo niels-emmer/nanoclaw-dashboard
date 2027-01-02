@@ -6,6 +6,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { apiUrl } from '@/lib/config'
 import { formatAgo, formatCost, formatDuration, formatPercent, formatTime, formatTokens, formatUntil } from '@/lib/format'
+import { agentInitials, agentTone } from '@/lib/agentColors'
 import { cn } from '@/lib/utils'
 import type { AgentLogsResponse, AgentMessage, AgentSnapshot, AgentToolOutput } from '@/lib/types'
 
@@ -92,6 +93,12 @@ export function AgentSheet({ agent, open, onOpenChange }: Props) {
       <SheetContent side="right" className="gap-0 p-0 sm:max-w-2xl">
         <SheetHeader>
           <div className="flex items-center gap-2">
+            <span
+              className={cn('grid size-7 shrink-0 place-items-center rounded-md text-[11px] font-semibold', agentTone(agent.id))}
+              aria-hidden
+            >
+              {agentInitials(agent.label)}
+            </span>
             <SheetTitle className="truncate">{agent.label}</SheetTitle>
             <Badge variant={stateVariant}>{stateLabel}</Badge>
             {agent.primary && <Badge variant="outline">primary</Badge>}
