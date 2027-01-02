@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { agentInitials, agentTone } from '@/lib/agentColors'
 import { deriveActiveWork, workMeta, type ActiveWorkItem } from '@/lib/activeWork'
 import { formatDuration } from '@/lib/format'
@@ -19,9 +18,18 @@ function prefersReducedMotion(): boolean {
   )
 }
 
+/** Frozen card rectangle (relative to the grid) while it fades out of flow. */
+interface Ghost {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 interface Entry {
   item: ActiveWorkItem
   exiting: boolean
+  ghost?: Ghost
 }
 
 function sameItem(a: ActiveWorkItem, b: ActiveWorkItem): boolean {
@@ -37,8 +45,21 @@ function sameItem(a: ActiveWorkItem, b: ActiveWorkItem): boolean {
   )
 }
 
+function sameGhost(a?: Ghost, b?: Ghost): boolean {
+  if (!a || !b) return a === b
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
+}
+
 function sameEntries(a: Entry[], b: Entry[]): boolean {
-  return a.length === b.length && a.every((entry, index) => entry.exiting === b[index].exiting && sameItem(entry.item, b[index].item))
+  return (
+    a.length === b.length &&
+    a.every(
+      (entry, index) =>
+        entry.exiting === b[index].exiting &&
+        sameGhost(entry.ghost, b[index].ghost) &&
+        sameItem(entry.item, b[index].item),
+    )
+  )
 }
 
 interface Props {
@@ -49,22 +70,26 @@ interface Props {
 function WorkCard({
   entry,
   onSelect,
+  buttonRef,
 }: {
   entry: Entry
   onSelect: (agentId: string) => void
+  buttonRef?: (element: HTMLButtonElement | null) => void
 }) {
-  const { item, exiting } = entry
+  const { item, exiting, ghost } = entry
   const meta = workMeta(item)
   const Icon = meta.icon
   return (
     <button
+      ref={buttonRef}
       type="button"
       data-state={exiting ? 'exiting' : 'active'}
       aria-label={`${item.agentLabel}: ${meta.label}${item.title ? ` — ${item.title}` : ''}`}
       onClick={() => onSelect(item.agentId)}
+      style={exiting && ghost ? { left: ghost.left, top: ghost.top, width: ghost.width, height: ghost.height } : undefined}
       className={cn(
-        'bg-card focus-visible:ring-ring relative flex min-w-0 flex-col gap-1.5 rounded-lg border border-l-4 border-success/50 border-l-success p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
-        exiting ? 'work-card-out pointer-events-none' : 'work-card-in',
+        'bg-card focus-visible:ring-ring flex min-w-0 flex-col gap-1.5 rounded-lg border border-l-4 border-success/50 border-l-success p-2.5 text-left transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:outline-none',
+        exiting ? 'work-card-out pointer-events-none absolute z-10' : 'work-card-in relative',
       )}
     >
       <span className="flex items-center gap-1.5">
@@ -105,6 +130,8 @@ export function ActiveWork({ agents, onAgentSelect }: Props) {
   const [entries, setEntries] = useState<Entry[]>([])
   const entriesRef = useRef<Entry[]>([])
   const timers = useRef(new Map<string, number>())
+  const gridRef = useRef<HTMLDivElement>(null)
+  const cardRefs = useRef(new Map<string, HTMLButtonElement>())
 
   useEffect(() => {
     const exitTimers = timers.current
@@ -133,7 +160,26 @@ export function ActiveWork({ agents, onAgentSelect }: Props) {
           setEntries(remaining)
         }, delay))
       }
-      updated.push(entry.exiting ? entry : { item: entry.item, exiting: true })
+      if (entry.exiting) {
+        updated.push(entry)
+        continue
+      }
+      // Lift the fading card out of the grid so the remaining cards reflow at
+      // once and the panel height follows the live rows only.
+      const element = cardRefs.current.get(entry.item.id)
+      const grid = gridRef.current
+      let ghost: Ghost | undefined
+      if (element && grid) {
+        const rect = element.getBoundingClientRect()
+        const base = grid.getBoundingClientRect()
+        ghost = {
+          left: rect.left - base.left,
+          top: rect.top - base.top,
+          width: rect.width,
+          height: rect.height,
+        }
+      }
+      updated.push({ item: entry.item, exiting: true, ghost })
     }
     for (const item of items) {
       if (!prevIds.has(item.id)) updated.push({ item, exiting: false })
@@ -153,7 +199,7 @@ export function ActiveWork({ agents, onAgentSelect }: Props) {
   }, [])
 
   return (
-    <Card className="flex min-h-0 max-lg:h-80 flex-col gap-0 overflow-hidden py-0">
+    <Card className="flex min-h-0 max-lg:h-80 flex-col gap-0 overflow-hidden py-0 lg:max-h-[min(45vh,27rem)]">
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b px-4 py-3">
         <div className="min-w-0">
           <CardTitle className="flex items-center gap-2 text-sm font-semibold">
@@ -164,22 +210,34 @@ export function ActiveWork({ agents, onAgentSelect }: Props) {
         </div>
         <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{items.length} active</span>
       </CardHeader>
-      <ScrollArea className="min-h-0 flex-1">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <div
+          ref={gridRef}
           aria-label="Active work cards"
-          className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2 p-2"
+          className="relative grid min-h-[7.75rem] grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2 p-2"
         >
-          {entries.length === 0 ? (
+          {entries.every((entry) => entry.exiting) && (
             <p className="text-muted-foreground col-span-full grid min-h-14 place-items-center px-2 text-center text-sm">
               No active tasks — agents are idle.
             </p>
-          ) : (
-            entries.map((entry) => (
-              <WorkCard key={entry.item.id} entry={entry} onSelect={onAgentSelect} />
-            ))
           )}
+          {entries.map((entry) => (
+            <WorkCard
+              key={entry.item.id}
+              entry={entry}
+              onSelect={onAgentSelect}
+              buttonRef={
+                entry.exiting
+                  ? undefined
+                  : (element) => {
+                      if (element) cardRefs.current.set(entry.item.id, element)
+                      else cardRefs.current.delete(entry.item.id)
+                    }
+              }
+            />
+          ))}
         </div>
-      </ScrollArea>
+      </div>
     </Card>
   )
 }

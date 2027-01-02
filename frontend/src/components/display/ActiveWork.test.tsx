@@ -84,7 +84,10 @@ describe('ActiveWork', () => {
     expect(screen.getAllByRole('button')).toHaveLength(2)
 
     rerender(<ActiveWork agents={[makeAgent({ id: 'ag-a', label: 'Alpha' })]} onAgentSelect={vi.fn()} />)
-    expect(screen.getByRole('button', { name: /Beta/ })).toHaveAttribute('data-state', 'exiting')
+    const fading = screen.getByRole('button', { name: /Beta/ })
+    expect(fading).toHaveAttribute('data-state', 'exiting')
+    // The fading card floats out of the grid so the live cards reflow at once.
+    expect(fading).toHaveClass('absolute')
     expect(screen.getAllByRole('button')).toHaveLength(2)
 
     act(() => {
