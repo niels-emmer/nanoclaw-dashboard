@@ -8,6 +8,7 @@ describe('DisplayHeader', () => {
   it('shows source, KPIs and triggers actions', () => {
     const onOpenOps = vi.fn()
     const onToggleTheme = vi.fn()
+    const onOpenPending = vi.fn()
     render(
       <TooltipProvider>
         <DisplayHeader
@@ -15,6 +16,8 @@ describe('DisplayHeader', () => {
         connection="connected"
         now={Date.parse('2026-12-31T10:00:00Z')}
         resolvedTheme="dark"
+        pendingCount={3}
+        onOpenPending={onOpenPending}
         onToggleTheme={onToggleTheme}
         onOpenOps={onOpenOps}
         />
@@ -28,6 +31,10 @@ describe('DisplayHeader', () => {
     expect(onOpenOps).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /toggle light or dark/i }))
     expect(onToggleTheme).toHaveBeenCalled()
+    const decisions = screen.getByRole('button', { name: /decisions/i })
+    expect(decisions).toHaveTextContent('3')
+    fireEvent.click(decisions)
+    expect(onOpenPending).toHaveBeenCalled()
   })
 
   it('shows a mock badge and reconnecting state', () => {
@@ -38,6 +45,8 @@ describe('DisplayHeader', () => {
         connection="reconnecting"
         now={Date.parse('2026-12-31T10:00:00Z')}
         resolvedTheme="light"
+        pendingCount={0}
+        onOpenPending={vi.fn()}
         onToggleTheme={vi.fn()}
         onOpenOps={vi.fn()}
       />

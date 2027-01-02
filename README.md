@@ -42,10 +42,13 @@ The HTTP surface is GET-only and the backup tools are host-side.
   state per agent (tool + elapsed time, or Thinking/Responding), context bars
   and routed activity pulses (only the edge actually in use highlights).
 - **KPI header + attention banner** — working agents, peak context, tokens and
-  estimated cost today, host CPU/memory, pending approvals, tool timeouts,
-  context pressure and log errors. The banner keeps the dashboard read-only:
-  agent alerts open the agent sheet, log alerts open Operations → Logs, and
-  Details opens the Operations overview.
+  estimated cost today, host CPU/memory, a Decisions counter for everything
+  waiting on a human (approvals, questions, new channel/sender requests),
+  tool timeouts, context pressure and log errors. The banner keeps the
+  dashboard read-only: pending-decision alerts open the **Needs you** dialog
+  (title, choices, age, expiry, source, agent), agent alerts open the agent
+  sheet, log alerts open Operations → Logs, and Details opens the Operations
+  overview.
 - **Live activity feed** — messages, replies, tool calls, approvals and errors,
   filterable by All / Messages / Tools / Alerts. Consecutive identical messages
   collapse into one row with a `(nn)` repeat counter (a different message breaks
@@ -115,7 +118,7 @@ Open **<http://localhost:5173>**. Vite proxies `/api` and `/ws` to
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.2.0"}
+# {"status":"ok","source":"mock","schema_version":"1.3.0"}
 ```
 
 The header should show a **Mock data** badge and the routing flow should
@@ -223,10 +226,10 @@ category (see [docs/BACKUP.md](docs/BACKUP.md)).
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","source":"mock","schema_version":"1.2.0"}
+# {"status":"ok","source":"mock","schema_version":"1.3.0"}
 
 curl -s http://localhost:8000/api/state | head -c 200
-# {"schema_version":"1.2.0","generated_at":"...","source":{"mode":"mock","ok":true,...
+# {"schema_version":"1.3.0","generated_at":"...","source":{"mode":"mock","ok":true,...
 
 curl -s "http://localhost:8000/api/logs?limit=20&level=ERROR"
 ```
@@ -245,7 +248,7 @@ NANOCLAW_ROOT=/absolute/path/to/nanoclaw        # when running backend directly
 
 | Source | What it reads |
 |---|---|
-| `data/v2.db` | agent groups, container configs, sessions, messaging groups/wirings, agent destinations, pending approvals |
+| `data/v2.db` | agent groups, container configs, sessions, messaging groups/wirings, agent destinations, and every human-blocking queue: pending approvals, questions, channel approvals, sender approvals |
 | `data/v2-sessions/*/*/{inbound,outbound}.db` | messages, processing claims, tool state, delivery failures, heartbeats |
 | `.../opencode-xdg/opencode/opencode.db` + `.claude-shared/projects/**/*.jsonl` | today's tokens/cost/context window and live turn state (running tool, thinking/responding) |
 | `logs/nanoclaw.log` | log tail and recent error alerts |

@@ -5,12 +5,13 @@ import type { Alert } from '@/lib/types'
 interface Props {
   alerts: Alert[]
   onOpen: () => void
+  onOpenPending?: () => void
   onOpenAgent?: (agentId: string) => void
   onOpenLogs?: () => void
   agentIds?: string[]
 }
 
-export function AttentionBanner({ alerts, onOpen, onOpenAgent, onOpenLogs, agentIds }: Props) {
+export function AttentionBanner({ alerts, onOpen, onOpenPending, onOpenAgent, onOpenLogs, agentIds }: Props) {
   if (alerts.length === 0) return null
   const hasError = alerts.some((a) => a.severity === 'error')
   const primary = alerts.find((a) => a.severity === 'error') ?? alerts[0]
@@ -19,6 +20,7 @@ export function AttentionBanner({ alerts, onOpen, onOpenAgent, onOpenLogs, agent
   const knownAgent = agentId != null && (agentIds === undefined || agentIds.includes(agentId))
   const showOpenAgent = Boolean(knownAgent && onOpenAgent)
   const showViewLogs = primary.kind === 'log' && Boolean(onOpenLogs)
+  const showOpenPending = primary.kind === 'pending' && Boolean(onOpenPending)
   return (
     <div
       className={
@@ -42,6 +44,11 @@ export function AttentionBanner({ alerts, onOpen, onOpenAgent, onOpenLogs, agent
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
+        {showOpenPending ? (
+          <Button size="sm" variant="outline" onClick={() => onOpenPending?.()}>
+            Review
+          </Button>
+        ) : null}
         {showOpenAgent && agentId ? (
           <Button size="sm" variant="outline" onClick={() => onOpenAgent?.(agentId)}>
             Open agent

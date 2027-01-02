@@ -6,7 +6,7 @@ import asyncio
 import random
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator, Dict, List, Optional
 from uuid import uuid4
 
@@ -103,21 +103,108 @@ class MockSource(TelemetrySource):
                 "activity_count": self._rng.randint(2, 18),
                 "last_active": utc_now_iso(),
             }
-        self._approvals: List[dict] = []
-        if self.profile_name == "demo":
-            self._approvals.append(
-                {
-                    "id": "approval-demo",
-                    "action": "add_mcp_server",
-                    "title": "Add calendar MCP server",
-                    "agent_id": "marvin",
-                }
-            )
+        self._pending: List[dict] = self._seed_pending()
         self._seed_logs()
         self._seed_messages()
         self._seed_feed()
 
     # ------------------------------------------------------------------- seeding
+
+    def _seed_pending(self) -> List[dict]:
+        """Mock pending decisions (demo profile) using relative timestamps."""
+        now = datetime.now(timezone.utc)
+
+        def stamp(minutes: int) -> str:
+            return (now + timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+
+        items: List[dict] = [
+            {
+                "id": "approval-demo",
+                "kind": "approval",
+                "title": "Add calendar MCP server",
+                "detail": "add_mcp_server",
+                "agent_id": self.profile["primary"],
+                "source": None,
+                "subject": None,
+                "created_at": stamp(-180),
+                "expires_at": stamp(1200),
+                "options": [],
+            }
+        ]
+        if self.profile_name == "demo":
+            items.extend(
+                [
+                    {
+                        "id": "question-demo",
+                        "kind": "question",
+                        "title": "Retitle the weekly release note?",
+                        "detail": "3 choices",
+                        "agent_id": self.profile["primary"],
+                        "source": "WhatsApp",
+                        "subject": None,
+                        "created_at": stamp(-45),
+                        "expires_at": None,
+                        "options": [
+                            "Keep the current title",
+                            "Use the shorter headline",
+                            "Leave it — standing exception",
+                        ],
+                    },
+                    {
+                        "id": "channel-demo",
+                        "kind": "channel",
+                        "title": "New channel request",
+                        "detail": "Hi! Is this the assistant?",
+                        "agent_id": "researcher",
+                        "source": "WhatsApp",
+                        "subject": "Family group",
+                        "created_at": stamp(-600),
+                        "expires_at": None,
+                        "options": [],
+                    },
+                    {
+                        "id": "sender-demo",
+                        "kind": "sender",
+                        "title": "New sender request",
+                        "detail": "Can you add me to the group?",
+                        "agent_id": "researcher",
+                        "source": "WhatsApp",
+                        "subject": "+31 6 12345678",
+                        "created_at": stamp(-1500),
+                        "expires_at": None,
+                        "options": [],
+                    },
+                ]
+            )
+        items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        return items
+
+    @staticmethod
+    def _pending_alert(pending: List[dict]) -> Optional[dict]:
+        if not pending:
+            return None
+        counts: Dict[str, int] = {}
+        for item in pending:
+            counts[item["kind"]] = counts.get(item["kind"], 0) + 1
+        labels = (
+            ("question", "question"),
+            ("approval", "approval"),
+            ("channel", "channel request"),
+            ("sender", "new sender"),
+        )
+        parts = [
+            f"{counts[kind]} {label}{'s' if counts[kind] != 1 else ''}"
+            for kind, label in labels
+            if counts.get(kind)
+        ]
+        return {
+            "id": "pending-decisions",
+            "kind": "pending",
+            "severity": "warning",
+            "title": f"{len(pending)} decision{'s' if len(pending) != 1 else ''} waiting on you",
+            "detail": " · ".join(parts),
+            "agent_id": None,
+        }
 
     def _seed_logs(self) -> None:
         now = datetime.now().strftime("%H:%M:%S")
@@ -326,17 +413,9 @@ class MockSource(TelemetrySource):
             )
         edges = [{"source": s, "target": t} for s, t in self.profile["edges"]]
         alerts = []
-        for approval in self._approvals:
-            alerts.append(
-                {
-                    "id": f"approval-{approval['id']}",
-                    "kind": "approval",
-                    "severity": "warning",
-                    "title": approval["title"],
-                    "detail": approval["action"],
-                    "agent_id": approval["agent_id"],
-                }
-            )
+        pending_alert = self._pending_alert(self._pending)
+        if pending_alert:
+            alerts.append(pending_alert)
         for agent in agents:
             if agent["context_percent"] and agent["context_percent"] >= 85:
                 alerts.append(
@@ -381,6 +460,7 @@ class MockSource(TelemetrySource):
                     }
                 ],
             },
+            "pending": list(self._pending),
             "system": {
                 "hostname": "demo-host",
                 "nanoclaw_version": "mock-1.0.0",

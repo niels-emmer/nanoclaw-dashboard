@@ -1,4 +1,4 @@
-"""Canonical dashboard protocol models (schema 1.2.0).
+"""Canonical dashboard protocol models (schema 1.3.0).
 
 The wire contract: WS sends `snapshot` + `activity` frames, REST GETs serve
 on-demand detail. frontend/src/lib/types.ts mirrors these models.
@@ -10,13 +10,14 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 
 AgentState = Literal["running", "idle", "error", "spinning_up", "unknown"]
 Liveness = Literal["alive", "stale", "unknown"]
 ActivityKind = Literal[
-    "message", "response", "tool", "delivery", "approval", "error", "system"
+    "message", "response", "tool", "delivery", "approval", "question", "error", "system"
 ]
+PendingKind = Literal["approval", "question", "channel", "sender"]
 SourceMode = Literal["live", "mock", "unavailable"]
 
 
@@ -81,6 +82,21 @@ class Alert(BaseModel):
     agent_id: Optional[str] = None
 
 
+class PendingDecision(BaseModel):
+    """Something a human must act on: approval, question, new channel or new sender."""
+
+    id: str
+    kind: PendingKind
+    title: str
+    detail: str = ""
+    agent_id: Optional[str] = None
+    source: Optional[str] = None
+    subject: Optional[str] = None
+    created_at: Optional[str] = None
+    expires_at: Optional[str] = None
+    options: List[str] = Field(default_factory=list)
+
+
 class SourceStatus(BaseModel):
     mode: SourceMode
     ok: bool = True
@@ -126,6 +142,7 @@ class DashboardSnapshot(BaseModel):
     usage: UsageSummary = Field(default_factory=UsageSummary)
     system: SystemHealth = Field(default_factory=SystemHealth)
     alerts: List[Alert] = Field(default_factory=list)
+    pending: List[PendingDecision] = Field(default_factory=list)
 
 
 class ActivityEvent(BaseModel):

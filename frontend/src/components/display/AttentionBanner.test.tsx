@@ -8,6 +8,28 @@ describe('AttentionBanner', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('offers Review for a pending-decisions alert', () => {
+    const onOpenPending = vi.fn()
+    render(
+      <AttentionBanner
+        alerts={[
+          {
+            id: 'pending-decisions',
+            kind: 'pending',
+            severity: 'warning',
+            title: '3 decisions waiting on you',
+            detail: '2 questions · 1 channel request',
+          },
+        ]}
+        onOpen={vi.fn()}
+        onOpenPending={onOpenPending}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('3 decisions waiting on you')
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    expect(onOpenPending).toHaveBeenCalled()
+  })
+
   it('shows the primary alert and extra count and opens details', () => {
     const onOpen = vi.fn()
     render(

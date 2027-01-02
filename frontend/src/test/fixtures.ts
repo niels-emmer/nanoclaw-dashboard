@@ -1,4 +1,20 @@
-import type { ActivityEvent, AgentSnapshot, DashboardSnapshot } from '@/lib/types'
+import type { ActivityEvent, AgentSnapshot, DashboardSnapshot, PendingDecision } from '@/lib/types'
+
+export function makePending(overrides: Partial<PendingDecision> = {}): PendingDecision {
+  return {
+    id: 'question-1',
+    kind: 'question',
+    title: 'Retitle the release note?',
+    detail: '2 choices',
+    agent_id: 'ag-marvin',
+    source: 'WhatsApp',
+    subject: null,
+    created_at: '2026-12-31T09:00:00Z',
+    expires_at: null,
+    options: ['Keep it', 'Shorter headline'],
+    ...overrides,
+  }
+}
 
 export function makeAgent(overrides: Partial<AgentSnapshot> = {}): AgentSnapshot {
   return {
@@ -47,7 +63,7 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
     }),
   ]
   return {
-    schema_version: '1.2.0',
+    schema_version: '1.3.0',
     generated_at: '2026-12-31T10:00:05Z',
     source: overrides.source ?? { mode: 'live', ok: true, detail: 'reading nanoclaw' },
     instance: overrides.instance ?? { name: 'NanoClaw', version: '2.1.25', hostname: 'office-pc', platform: 'linux' },
@@ -78,6 +94,7 @@ export function makeSnapshot(overrides: Partial<DashboardSnapshot> = {}): Dashbo
       uptime_seconds: 3600,
     },
     alerts: overrides.alerts ?? [],
+    pending: overrides.pending ?? [],
   }
 }
 
