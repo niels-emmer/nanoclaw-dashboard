@@ -15,6 +15,16 @@
   hot-edge animation are gone; the legend gained a **Message** entry. Frontend
   only — no telemetry schema change (still 1.7.0). See ADR 0049.
 
+### Fixed
+
+- **Repeat counter in the Messages/Tools/Alerts tabs** — activity repeats are now
+  grouped *after* the tab filter instead of over the whole stream, so a repeating
+  message (e.g. the per-minute ProtonMail new-mail check) collapses into one
+  `… (nn)` row in the **Messages** tab even when tool events arrived between the
+  repeats (those rows are hidden there). In **All** nothing is filtered, so the
+  same rows still appear separately with the tool rows visibly between them, and
+  counters may legitimately differ per tab. Amends ADR 0039 — see ADR 0050.
+
 ## [1.5.0] — 2027-01-02
 
 ### Added

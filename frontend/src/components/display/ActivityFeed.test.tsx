@@ -66,15 +66,17 @@ describe('ActivityFeed', () => {
     expect(screen.getByText('Reply sent')).toBeInTheDocument()
   })
 
-  it('groups the full stream, so an intervening event keeps runs split in every tab', () => {
+  it('groups within the active tab, so a hidden event does not split a repeat run', () => {
     const events = [
       makeActivity({ id: 'm3', kind: 'message', summary: 'Check mail' }),
       makeActivity({ id: 't2', kind: 'tool', summary: 'Running Bash', tool: 'Bash' }),
       makeActivity({ id: 'm1', kind: 'message', summary: 'Check mail' }),
     ]
     render(<ActivityFeed activities={events} aliases={{}} onSelect={vi.fn()} />)
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Messages' }))
+    // In All the tool row sits between the two messages, so each run is its own row.
     expect(screen.getAllByText('Check mail')).toHaveLength(2)
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Messages' }))
+    expect(screen.getAllByText('Check mail (2)')).toHaveLength(1)
     expect(screen.queryByText('Running Bash')).not.toBeInTheDocument()
   })
 

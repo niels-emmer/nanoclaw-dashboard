@@ -26,13 +26,13 @@ const FILTERS: Array<{ value: FeedFilter; label: string }> = [
 
 export function ActivityFeed({ activities, aliases, onSelect }: Props) {
   const [filter, setFilter] = useState<FeedFilter>('all')
-  // Group the whole stream first so repeat counters are the same in every tab;
-  // a different event between identical ones starts a new run.
-  const grouped = useMemo(() => groupActivities(activities), [activities])
-  const filtered = useMemo(
-    () => grouped.filter((group) => matchesFilter(group.event.kind, filter)).slice(0, 80),
-    [grouped, filter],
-  )
+  // Group the rows the active tab shows, so events of another kind that are
+  // hidden by the filter do not break a repeat run (a tool call between two
+  // identical messages still shows as two rows in All, one "(nn)" row in Messages).
+  const filtered = useMemo(() => {
+    const matching = activities.filter((event) => matchesFilter(event.kind, filter))
+    return groupActivities(matching).slice(0, 80)
+  }, [activities, filter])
 
   return (
     <Card className="flex min-h-0 max-lg:h-[70dvh] flex-col gap-0 overflow-hidden py-0">
