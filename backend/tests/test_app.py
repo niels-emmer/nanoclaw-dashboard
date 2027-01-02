@@ -18,13 +18,18 @@ def test_health_endpoint():
     assert body["schema_version"] == "1.2.0"
 
 
-def test_openapi_lists_websocket_and_no_write_routes():
+def test_openapi_lists_websocket_and_only_ui_state_write_route():
     client = TestClient(app)
     spec = client.get("/openapi.json").json()
     assert "101" in spec["paths"]["/ws/events"]["get"]["responses"]
+    write_routes = set()
     for path, methods in spec["paths"].items():
         for method in methods:
-            assert method.lower() in ("get", "parameters"), f"{method} {path} should not be exposed"
+            verb = method.lower()
+            assert verb in ("get", "patch", "parameters"), f"{verb} {path} should not be exposed"
+            if verb == "patch":
+                write_routes.add(path)
+    assert write_routes == {"/api/ui-state"}
 
 
 def test_read_only_endpoints():

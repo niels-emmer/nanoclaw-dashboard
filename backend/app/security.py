@@ -24,8 +24,10 @@ def _is_lan_host(hostname: str) -> bool:
 def is_allowed_origin(origin: str | None, host_header: str | None = None) -> bool:
     """Allow same-host LAN origins and explicit NANOCLAW_ALLOWED_ORIGINS only.
 
-    Non-browser clients (no Origin header) are allowed: all endpoints are
-    read-only GET/WS, so there is no CSRF write surface. Public hostnames are
+    Non-browser clients (no Origin header) are allowed: the only write route
+    (``PATCH /api/ui-state``) stores the dashboard's own UI preferences, and
+    cross-origin browser writes always carry an ``Origin`` that is checked
+    here (plus a JSON-only content-type requirement). Public hostnames are
     rejected even when Origin equals Host, which blocks DNS-rebinding pages.
     """
     if not origin:

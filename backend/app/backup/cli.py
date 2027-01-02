@@ -60,8 +60,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     import structlog
 
+    from ..logging import StderrProxy
+
     structlog.configure(
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
+        logger_factory=structlog.PrintLoggerFactory(file=StderrProxy()),
         wrapper_class=structlog.make_filtering_bound_logger(logging.WARNING),
         cache_logger_on_first_use=False,
     )

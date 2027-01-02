@@ -6,6 +6,9 @@
 # Backup archives + restore scripts (may contain encrypted secrets)
 backups/
 
+# Local dashboard UI state (host bind mount for docker compose)
+state/
+
 # Local tooling
 .venv/
 .tools/

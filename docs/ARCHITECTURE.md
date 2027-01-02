@@ -70,10 +70,10 @@ renders synthetic data and labels the UI “Mock data”.
 | Area | Files | Notes |
 |---|---|---|
 | Foundation | `index.css`, `components/ui/*`, `components.json` | Tailwind v4 + shadcn/ui (new-york) primitives, CSS-variable light/dark tokens, self-hosted Geist fonts |
-| State | `hooks/useDashboardStream.ts`, `hooks/useFetchJson.ts`, `hooks/useTheme.ts`, `hooks/useAliases.ts`, `hooks/useElementSize.ts`, `hooks/useNow.ts` | WS reconnect with `/api/state` seed; theme persisted in `nanoclaw-theme` (default `system`); activity message aliases persisted in `nanoclaw-aliases`; on-demand fetches for ops views |
+| State | `hooks/useDashboardStream.ts`, `hooks/useFetchJson.ts`, `hooks/useTheme.ts`, `hooks/useAliases.ts`, `hooks/useElementSize.ts`, `hooks/useNow.ts`, `lib/uiState.ts` | WS reconnect with `/api/state` seed; theme and activity aliases synced from host state (`GET`/`PATCH /api/ui-state`, polled every 30 s + on focus) with browser `localStorage` (`nanoclaw-theme`, `nanoclaw-aliases`) as cache and client-only fallback; on-demand fetches for ops views |
 | Display | `components/display/DisplayHeader.tsx`, `AttentionBanner.tsx`, `RoutingFlow.tsx`, `ActivityFeed.tsx`, `ActivityDialog.tsx`, `AgentSheet.tsx` | KPI header, conditional attention banner (read-only contextual actions: Open agent / View logs / Details), layered routing flow, filterable live activity (exact-match aliases applied per summary), activity detail dialog with Add alias / Edit / remove alias, agent drill-down sheet |
 | Operations | `components/ops/OpsDialog.tsx` | Full-screen tabs: Overview, Usage, Configuration browser, Logs, Backup CLI instructions — all read-only |
-| Pure logic | `lib/flowLayout.ts`, `lib/format.ts`, `lib/channels.ts`, `lib/activityMeta.ts`, `lib/aliases.ts`, `lib/types.ts`, `lib/config.ts` | Layered routing layout (parent-adjacent columns, barycentric vertical placement, back-edge detection), formatting, icons, alias map parsing + exact-match resolution, TS mirror of backend models |
+| Pure logic | `lib/flowLayout.ts`, `lib/format.ts`, `lib/channels.ts`, `lib/activityMeta.ts`, `lib/aliases.ts`, `lib/uiState.ts`, `lib/types.ts`, `lib/config.ts` | Layered routing layout (parent-adjacent columns, barycentric vertical placement, back-edge detection), formatting, icons, alias map parsing + exact-match resolution, host UI-state client/sync store, TS mirror of backend models |
 | Shell | `App.tsx`, `main.tsx`, `components/ErrorBoundary.tsx` | 3-zone wall display: header / banner / 60-40 grid |
 
 ### Routing flow layout
@@ -119,5 +119,5 @@ renders synthetic data and labels the UI “Mock data”.
 ## Testing
 
 - Backend: `pytest` — app routes/origins, WS frames, mock source, live source against a synthetic nanoclaw fixture (SQLite + JSONL + logs), schema guard, usage tracker, log tailer, pricing/security, backup library + CLI.
-- Frontend: `vitest` — flow layout, routing flow, activity feed filters, activity aliases (hook, feed substitution, dialog editor), header, attention banner, theme hook.
+- Frontend: `vitest` — flow layout, routing flow, activity feed filters, activity aliases (hook, feed substitution, dialog editor, host sync), header, attention banner, theme hook (including host sync).
 - Manual/browser verification: run the demo mock profile and check light/dark at 1920×1080 and 1280×720.

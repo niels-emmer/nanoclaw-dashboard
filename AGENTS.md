@@ -31,6 +31,7 @@ nanoclaw-dashboard/
 │   ├── security.py           # strict origin validation
 │   ├── events.py             # EventHub: latest snapshot + activity buffer + fan-out
 │   ├── models.py             # protocol Pydantic models (SCHEMA_VERSION 1.2.0)
+│   ├── uistate.py            # host-level dashboard UI state (aliases + theme) JSON file
 │   ├── pricing.py            # model pricing + context limits -> estimated cost
 │   ├── util.py               # timestamp normalization, summaries, token helpers
 │   ├── logging.py            # structlog JSON -> stderr
@@ -131,8 +132,10 @@ nanoclaw-dashboard/
   `npm install --package-lock` (or `npm ci`) when updating frontend dependencies,
   otherwise `package-lock.json` won't be regenerated and CI will fail on `npm ci`.
 - Keep `THIRD_PARTY.md` in sync with new deps (exact version + license).
-- Backups are host-only: `python -m app.backup.cli` (see `docs/BACKUP.md`). Do not
-  re-introduce write routes or tokens into the dashboard.
+- Backups are host-only: `python -m app.backup.cli` (see `docs/BACKUP.md`). The
+  only write route is `PATCH /api/ui-state` for dashboard-owned UI state
+  (`NANOCLAW_STATE_FILE`, mounted at `/data` via `NANOCLAW_HOST_STATE`); never
+  write to the NanoClaw mount and do not add other write routes or tokens.
 - Wiki is auto-synced from `docs/` via `./scripts/sync_wiki.sh`; run it
   after changing `docs/ARCHITECTURE.md` or `docs/decision-log.md`.
 - Container workflow: `docker compose up --build` reads `.env` defaults.

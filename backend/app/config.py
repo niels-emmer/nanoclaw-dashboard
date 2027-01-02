@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = Field(default_factory=list)
     pricing_file: Optional[str] = Field(default=None)
     logs_file: Optional[str] = Field(default=None)
+    # Dashboard-owned UI state (aliases + theme). Unset = disabled (client-only).
+    state_file: Optional[str] = Field(default=None)
 
     @field_validator("allowed_origins", mode="before")
     @classmethod

@@ -6,7 +6,16 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 from typing import AsyncIterator, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 
 from .config import settings
 from .events import EventHub
@@ -16,6 +25,7 @@ from .security import is_allowed_origin
 from .telemetry.base import TelemetrySource, UnavailableSource
 from .telemetry.mock import MockSource
 from .telemetry.nanoclaw.source import NanoclawSource
+from .uistate import UiStateError, UiStatePatch, UiStateStore
 
 log = get_logger(__name__)
 
@@ -35,6 +45,7 @@ def build_source() -> TelemetrySource:
 
 telemetry_source: TelemetrySource = build_source()
 event_hub = EventHub(max_clients=settings.max_clients, buffer_size=settings.event_buffer_size)
+ui_state = UiStateStore()
 _telemetry_task: Optional[asyncio.Task] = None
 
 
@@ -124,6 +135,36 @@ async def agent_messages(
     if messages is None:
         raise HTTPException(status_code=404, detail="unknown agent")
     return {"agent_id": agent_id, "messages": messages}
+
+
+def _require_write_request(request: Request) -> None:
+    """Gate the single write route before the JSON body is parsed."""
+    _require_origin(request)
+    content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="application/json required")
+
+
+@app.get("/api/ui-state")
+async def ui_state_get(request: Request, response: Response) -> dict:
+    _require_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"enabled": ui_state.enabled, **ui_state.load().model_dump()}
+
+
+@app.patch("/api/ui-state", dependencies=[Depends(_require_write_request)])
+async def ui_state_patch(patch: UiStatePatch) -> dict:
+    """Store dashboard UI preferences (aliases, theme).
+
+    The only write route. Touches only the dashboard's own state file
+    (``NANOCLAW_STATE_FILE``); never the read-only NanoClaw mount.
+    """
+    try:
+        updated = ui_state.apply(patch)
+    except UiStateError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    log.info("ui_state_updated", fields=sorted(patch.model_fields_set))
+    return {"enabled": True, **updated.model_dump()}
 
 
 @app.websocket("/ws/events")

@@ -25,6 +25,8 @@ services:
     environment:
       NANOCLAW_MOCK_PROFILE: demo
       NANOCLAW_ENABLED: "false"
+      # Public demo stays read-only: no host state file (aliases/theme client-only).
+      NANOCLAW_STATE_FILE: ""
     volumes: !override []
 
   frontend:

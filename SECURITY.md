@@ -40,11 +40,16 @@ validation restricts browser access to loopback/private-LAN origins (or the
 explicit `NANOCLAW_ALLOWED_ORIGINS` allowlist) and rejects public hostnames
 even when `Origin` equals `Host`.
 
-There are **no write endpoints** (GET + WebSocket only) and no secrets in the
+The only write endpoint is `PATCH /api/ui-state`, which stores the dashboard's
+own UI preferences (activity aliases + theme) in a dashboard-owned JSON file
+(`NANOCLAW_STATE_FILE`, Compose mounts a dedicated `./state` directory at
+`/data`). It is origin-checked, JSON-only, size-limited and never touches the
+NanoClaw mount, which stays read-only. When the state file is unset (the public
+demo) the write route returns 503 and the UI falls back to browser
+`localStorage`. There are no other write endpoints and no secrets in the
 frontend bundle. Backup/restore is a host-side CLI (`docs/BACKUP.md`) and is
-not exposed over HTTP; the Compose stack mounts nanoclaw read-only and has no
-writable volumes. The current threat model is
-`docs/threat-models/2026-12-31.md`.
+not exposed over HTTP. Threat models: `docs/threat-models/2026-12-31.md` and
+`docs/threat-models/2027-01-02-ui-state.md`.
 
 ## Governance
 

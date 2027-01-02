@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { getUiState, patchUiState, startUiStateSync, subscribeUiState } from '@/lib/uiState'
 
 export type Theme = 'light' | 'dark' | 'system'
 
@@ -21,13 +22,24 @@ function apply(resolved: 'light' | 'dark') {
   root.style.colorScheme = resolved
 }
 
+function readStoredTheme(): Theme {
+  if (typeof window === 'undefined') return 'system'
+  const stored = localStorage.getItem(STORAGE_KEY)
+  return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
+}
+
 export function useTheme() {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === 'undefined') return 'system'
-    const stored = localStorage.getItem(STORAGE_KEY)
-    return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
-  })
+  const hostState = useSyncExternalStore(subscribeUiState, getUiState)
+  const [theme, setThemeState] = useState<Theme>(readStoredTheme)
   const [resolved, setResolved] = useState<'light' | 'dark'>(() => resolve(theme))
+
+  useEffect(() => startUiStateSync(), [])
+
+  // Host state is authoritative when the backend has a state file configured.
+  useEffect(() => {
+    if (!hostState.hostBacked || hostState.theme === null) return
+    setThemeState(hostState.theme)
+  }, [hostState])
 
   useLayoutEffect(() => {
     const next = resolve(theme)
@@ -50,15 +62,12 @@ export function useTheme() {
   const setTheme = useCallback((next: Theme) => {
     localStorage.setItem(STORAGE_KEY, next)
     setThemeState(next)
+    if (getUiState().hostBacked) void patchUiState({ theme: next })
   }, [])
 
   const toggleTheme = useCallback(() => {
-    setThemeState((current) => {
-      const next: Theme = resolve(current) === 'dark' ? 'light' : 'dark'
-      localStorage.setItem(STORAGE_KEY, next)
-      return next
-    })
-  }, [])
+    setTheme(resolve(theme) === 'dark' ? 'light' : 'dark')
+  }, [theme, setTheme])
 
   return { theme, resolved, setTheme, toggleTheme }
 }

@@ -9,6 +9,20 @@ from typing import Any
 import structlog
 
 
+class StderrProxy:
+    """Write to whatever ``sys.stderr`` is at call time.
+
+    Binding ``sys.stderr`` at import time breaks when the stream is swapped or
+    closed later (e.g. pytest capture); resolving it per write stays correct.
+    """
+
+    def write(self, data: str) -> int:
+        return sys.stderr.write(data)
+
+    def flush(self) -> None:
+        sys.stderr.flush()
+
+
 def setup_logging() -> None:
     """Configure structlog for JSON output."""
 
@@ -21,7 +35,7 @@ def setup_logging() -> None:
             timestamper,
             structlog.processors.JSONRenderer(),
         ],
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
+        logger_factory=structlog.PrintLoggerFactory(file=StderrProxy()),
         wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
         cache_logger_on_first_use=True,
     )

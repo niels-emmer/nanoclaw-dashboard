@@ -1,6 +1,17 @@
 import '@testing-library/jest-dom/vitest'
 import { vi } from 'vitest'
 
+// Default backend stub: no host state file configured (client-only mode).
+// Tests that exercise host-backed UI state replace globalThis.fetch.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ enabled: false, aliases: {}, theme: null }),
+  })),
+)
+
 class ResizeObserverMock {
   observe() {}
   unobserve() {}

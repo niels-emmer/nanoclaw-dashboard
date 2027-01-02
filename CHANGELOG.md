@@ -4,12 +4,23 @@
 
 ### Added
 
+- **Host-level dashboard UI state (aliases + theme)** — aliases and the selected
+  theme are now stored in a dashboard-owned JSON file (`NANOCLAW_STATE_FILE`,
+  Compose mounts `${NANOCLAW_HOST_STATE:-./state}` at `/data`) via
+  `GET`/`PATCH /api/ui-state`, so an alias or theme set on one screen shows up on
+  the TV (polled every 30 s and on focus). Browser `localStorage` stays as cache
+  and as the client-only fallback when no state file is configured (the public
+  demo keeps writes disabled). `PATCH /api/ui-state` is the only write route,
+  origin-checked, JSON-only, size-limited, written atomically, and never touches
+  the read-only NanoClaw mount. See ADR 0038 and
+  `docs/threat-models/2027-01-02-ui-state.md`.
 - **Live activity message aliases** — select a recurring message in the live
   activity feed and choose **Add alias** (next to **Open agent**) to replace
   every occurrence of that exact message text with a short label in the stream.
   Expanding a substituted message offers **Edit / remove alias** to change or
-  remove it. Aliases are stored in browser `localStorage` (`nanoclaw-aliases`);
-  no server write path, schema change or new dependency. See ADR 0037.
+  remove it. Aliases are cached in browser `localStorage` (`nanoclaw-aliases`)
+  and synced to the host when `NANOCLAW_STATE_FILE` is configured (see above);
+  no schema change or new dependency. See ADR 0037.
 
 - **Live working-state indicator (schema 1.2.0)** — `AgentSnapshot.active` +
   `phase` (`tool | thinking | responding`). The live source derives real work

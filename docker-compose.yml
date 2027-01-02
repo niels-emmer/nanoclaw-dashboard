@@ -6,9 +6,12 @@ services:
     env_file: .env
     environment:
       NANOCLAW_ROOT: ${NANOCLAW_CONTAINER_DATA:-/nanoclaw}
+      NANOCLAW_STATE_FILE: /data/ui-state.json
     volumes:
       # Read-only: the dashboard never writes to the nanoclaw tree.
       - ${NANOCLAW_HOST_DATA:-../nanoclaw}:${NANOCLAW_CONTAINER_DATA:-/nanoclaw}:ro
+      # Writable: dashboard-owned UI state only (aliases + theme). Never the nanoclaw tree.
+      - ${NANOCLAW_HOST_STATE:-./state}:/data
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     restart: unless-stopped

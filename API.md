@@ -3,7 +3,7 @@
 > Machine-readable description for agent integration. Keep this file current — agents read it instead of probing the service.
 
 Base URL: `http://localhost:8000` (Docker: `${BACKEND_PORT:-8000}`)
-Auth: none. Trusted-LAN / VPN deployment only, strictly **read-only** (GET + WebSocket; no write routes).
+Auth: none. Trusted-LAN / VPN deployment only. Telemetry is **read-only** (GET + WebSocket); the single write route is `PATCH /api/ui-state`, which stores the dashboard's own UI preferences (aliases + theme) in a dashboard-owned JSON file — never NanoClaw data.
 Schema version: `1.2.0`
 
 ## OpenAPI spec
@@ -18,8 +18,12 @@ response. This file is the source of truth for the WebSocket protocol.
 
 ## Security model
 
-- **Read-only surface**: there are no POST/PUT/PATCH/DELETE routes. Backup and
-  restore moved to the host-side CLI (`docs/BACKUP.md`), not HTTP.
+- **Read-only telemetry**: there are no POST/PUT/DELETE routes and the only
+  PATCH route is `/api/ui-state` (dashboard UI preferences only, origin-checked,
+  `application/json` required, bounded size, written atomically to
+  `NANOCLAW_STATE_FILE`; returns 503 when unset/unwritable). The NanoClaw mount
+  is never written. Backup and restore moved to the host-side CLI
+  (`docs/BACKUP.md`), not HTTP.
 - **Origin validation** on every `/api/*` route and `/ws/events`:
   - Requests without an `Origin` header (curl, scripts, health probes) are allowed.
   - Browser origins are allowed only when the hostname is loopback, a private IP,
@@ -108,6 +112,20 @@ docs (`AGENTS.md`, `CLAUDE.md`, `README.md`). Metadata only; bodies are fetched 
 Returns `{ "path", "name", "content" }` (content capped at 20,000 characters).
 Only allow-listed markdown paths under the nanoclaw root are served; anything
 else (traversal, absolute paths, non-markdown, excluded dirs) returns 404.
+
+### GET /api/ui-state
+
+Returns the host-level dashboard UI state: `{ "enabled": bool, "aliases": { "<exact summary>": "<alias>" }, "theme": "light" | "dark" | "system" | null }`.
+`enabled: false` means `NANOCLAW_STATE_FILE` is unset — the frontend stays on its
+browser `localStorage` cache. Origin-checked, `Cache-Control: no-store`.
+
+### PATCH /api/ui-state
+
+Partial update of the dashboard UI state (`aliases` and/or `theme`; omitted
+fields are preserved). Request body must be `application/json` (415 otherwise);
+unknown fields and out-of-range values return 422 (≤200 aliases, targets ≤200
+chars, labels ≤120 chars, whole file ≤64 KB). Returns the updated state with
+`enabled: true`, or 503 when storage is disabled or unwritable. Origin-checked.
 
 ### GET /api/logs?limit=200&level=ERROR
 
